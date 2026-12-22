@@ -50,3 +50,23 @@ def tool_call(name, **arguments):
     call = types.FunctionCall(id=f"call-{name}", name=name, args=arguments)
     content = types.Content(role="model", parts=[types.Part(function_call=call)])
     return types.GenerateContentResponse(candidates=[types.Candidate(content=content)])
+
+
+class FakeRazorpay:
+    """Behaves like the parts of Razorpay test mode that the app uses."""
+
+    def __init__(self):
+        self.payment_link = self
+        self.links = {}
+
+    def create(self, data, **options):
+        link_id = f"plink_{len(self.links) + 1}"
+        self.links[link_id] = {
+            **data,
+            "id": link_id,
+            "short_url": f"https://rzp.io/i/{link_id}",
+            "status": "created",
+            "amount_paid": 0,
+            "payments": None,
+        }
+        return self.links[link_id]

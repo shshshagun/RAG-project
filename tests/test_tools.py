@@ -1,7 +1,10 @@
 import pytest
+from fakes import FakeRazorpay
 
+from errors import StoreError
+from payments import Payments
 from search import Passage
-from tools import NOT_FOUND, StoreTools, ToolError, rupees
+from tools import NOT_FOUND, StoreTools, rupees
 
 
 class FakeIndex:
@@ -11,7 +14,7 @@ class FakeIndex:
 
 @pytest.fixture
 def tools(store):
-    return StoreTools(store, FakeIndex())
+    return StoreTools(store, FakeIndex(), Payments(store, FakeRazorpay()))
 
 
 def test_get_order_returns_a_summary_without_the_email(tools):
@@ -27,7 +30,7 @@ def test_get_order_returns_a_summary_without_the_email(tools):
     [("ORD-1001", "diya@example.com"), ("ORD-9999", "aarav@example.com")],
 )
 def test_wrong_email_and_missing_order_look_the_same(tools, order, email):
-    with pytest.raises(ToolError, match=NOT_FOUND):
+    with pytest.raises(StoreError, match=NOT_FOUND):
         tools.get_order(order, email)
 
 
@@ -38,3 +41,10 @@ def test_search_docs_names_the_file(tools):
 def test_rupees():
     assert rupees(49_00) == "Rs 49"
     assert rupees(1234_50) == "Rs 1,234.50"
+
+
+def test_a_payment_link_needs_the_matching_email(tools):
+    link = tools.create_payment_link("ORD-1004", "meera@example.com")
+    assert link["amount"] == "Rs 699"
+    with pytest.raises(StoreError, match=NOT_FOUND):
+        tools.create_payment_link("ORD-1004", "aarav@example.com")

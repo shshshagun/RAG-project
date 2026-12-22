@@ -26,7 +26,7 @@ def make_graph(store):
     def make(*replies):
         client = FakeGemini(*replies)
         index = FakeIndex()
-        tools = StoreTools(store, index)
+        tools = StoreTools(store, index, payments=None)
         return SupportGraph(client, "test-model", index, tools), client
 
     return make

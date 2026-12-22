@@ -9,6 +9,7 @@ from google import genai
 from database import Store
 from graph import SupportGraph
 from knowledge import GeminiEmbedder
+from payments import Payments, make_client
 from search import DocumentIndex
 from tools import StoreTools
 
@@ -29,6 +30,12 @@ def store():
     return Store(os.getenv("STORE_DB") or "store.db")
 
 
+@st.cache_resource(show_spinner=False)
+def payments():
+    client = make_client(os.getenv("RAZORPAY_KEY_ID"), os.getenv("RAZORPAY_KEY_SECRET"))
+    return Payments(store(), client)
+
+
 @st.cache_resource(show_spinner="Reading the store documents...")
 def document_index():
     return DocumentIndex(
@@ -42,5 +49,5 @@ def support_graph():
         gemini_client(),
         gemini_model(),
         document_index(),
-        StoreTools(store(), document_index()),
+        StoreTools(store(), document_index(), payments()),
     )

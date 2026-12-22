@@ -12,7 +12,14 @@ from demo_data import CUSTOMERS, PRODUCTS, demo_orders
 FREE_SHIPPING_ABOVE = 499_00
 SHIPPING_CHARGE = 49_00
 
+# Raise this when the tables change. Older demo databases are then rebuilt.
+SCHEMA_VERSION = 2
+
 SCHEMA = """
+DROP TABLE IF EXISTS order_items;
+DROP TABLE IF EXISTS orders;
+DROP TABLE IF EXISTS customers;
+DROP TABLE IF EXISTS products;
 CREATE TABLE products (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -36,7 +43,11 @@ CREATE TABLE orders (
     ordered_on TEXT NOT NULL,
     delivered_on TEXT,
     shipping INTEGER NOT NULL,
-    total INTEGER NOT NULL CHECK (total > 0)
+    total INTEGER NOT NULL CHECK (total > 0),
+    demo_payment INTEGER NOT NULL DEFAULT 0,  -- 1: made-up order, never paid for real
+    payment_link_id TEXT,
+    payment_link_url TEXT,
+    payment_id TEXT UNIQUE
 );
 CREATE TABLE order_items (
     order_number INTEGER NOT NULL REFERENCES orders (number),
@@ -65,11 +76,9 @@ class Store:
     def __init__(self, path="store.db", today=None):
         self.path = str(path)
         with self.connect() as db:
-            ready = db.execute(
-                "SELECT 1 FROM sqlite_master WHERE name = 'orders'"
-            ).fetchone()
-        if not ready:
-            self._create(today or date.today())
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version != SCHEMA_VERSION:
+            self.reset(today)
 
     @contextmanager
     def connect(self):
@@ -143,7 +152,18 @@ class Store:
             return found
         return None
 
-    def _create(self, today):
+    def save_payment_link(self, number, link_id, url):
+        """Keep the first link if two were created at the same moment."""
+        with self.connect() as db:
+            db.execute(
+                "UPDATE orders SET payment_link_id = ?, payment_link_url = ? "
+                "WHERE number = ? AND payment_link_id IS NULL",
+                (link_id, url, number),
+            )
+        return self.order(number)["payment_link_url"]
+
+    def reset(self, today=None):
+        """Delete everything and put the demo data back."""
         with self.connect() as db:
             db.executescript(SCHEMA)
             db.executemany(
@@ -156,9 +176,14 @@ class Store:
                 "INSERT INTO customers (id, name, email) VALUES (?, ?, ?)", CUSTOMERS
             )
             # Makes the first order number 1001.
+            db.execute("DELETE FROM sqlite_sequence")
             db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('orders', 1000)")
-            for order in demo_orders(today):
+            for order in demo_orders(today or date.today()):
                 self._insert_order(db, *order)
+            db.execute(
+                "UPDATE orders SET demo_payment = 1 WHERE status != 'awaiting_payment'"
+            )
+            db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def _insert_order(self, db, customer_id, status, ordered_on, delivered_on, items):
         prices = {row["id"]: row["price"] for row in db.execute("SELECT * FROM products")}

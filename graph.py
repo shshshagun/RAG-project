@@ -15,7 +15,7 @@ HISTORY_LIMIT = 10
 ROUTER_INSTRUCTIONS = """You sort messages for an online store's support assistant.
 Read the conversation and classify the customer's last message:
 - policy: a question about store rules, shipping, payments, returns or support
-- order: the customer wants to see or check one of their orders
+- order: the customer wants to see, check or pay for one of their orders
 - other: anything that is not about this store
 
 If the message continues the previous topic, for example it only gives an email
@@ -29,7 +29,7 @@ Use the tools to help with the customer's own order.
 Every order tool needs both the order ID and the email address used for the order.
 If one is missing, ask for it. Never guess either of them.
 If a tool returns an error, explain it plainly.
-Only state facts that a tool returned. Keep replies short and friendly.
+Only state facts that a tool returned, and copy payment links exactly. Keep replies short and friendly.
 """
 
 HELP_REPLY = (
