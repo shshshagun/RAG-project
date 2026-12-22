@@ -43,3 +43,22 @@ def test_the_index_is_rebuilt_when_a_document_changes(chroma):
     index = DocumentIndex(embedder, chroma, [make_chunk("gift cards")])
     assert embedder.document_calls == 2
     assert [p.text for p in index.search("gift cards")] == ["gift cards"]
+
+
+@pytest.mark.parametrize(
+    ("question", "source"),
+    [
+        ("Which items cannot be returned?", "returns.md"),
+        ("What are the shipping charges?", "shipping.md"),
+        ("Can a paid order be cancelled before delivery?", "cancellations.md"),
+        ("Is cash on delivery available?", "payments.md"),
+        ("What does the order status awaiting payment mean?", "order-tracking.md"),
+        ("How do I report damaged items after delivery?", "damaged-items.md"),
+        ("Can footwear be exchanged for another size?", "exchanges.md"),
+        ("How long are gift cards valid?", "gift-cards.md"),
+        ("When is the support team available?", "account-and-support.md"),
+    ],
+)
+def test_common_questions_find_the_right_document(chroma, question, source):
+    found = DocumentIndex(WordEmbedder(), chroma).search(question)
+    assert source in [passage.source for passage in found]
