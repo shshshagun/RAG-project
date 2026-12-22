@@ -19,7 +19,7 @@ class FakeGraph:
 @pytest.fixture(autouse=True)
 def settings(monkeypatch, tmp_path):
     """Give every test its own database, and no real keys even if .env has some."""
-    for name in ("GEMINI_API_KEY", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"):
+    for name in ("GEMINI_API_KEY", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "TEAM_PASSWORD"):
         monkeypatch.setenv(name, "")
     monkeypatch.setenv("STORE_DB", str(tmp_path / "app.db"))
     st.cache_resource.clear()
@@ -144,3 +144,60 @@ def test_the_refund_button_explains_why_it_is_off():
     at.button(key="open_ORD-1002").click().run()
     assert at.button(key="ask_refund").disabled
     assert any("return period has ended" in caption.value for caption in at.caption)
+
+
+@pytest.fixture
+def team(monkeypatch):
+    monkeypatch.setenv("TEAM_PASSWORD", "example-only")
+    order = services.store().order(1001)
+    services.refunds().draft(order, "Too [big](https://example.com)")
+    return open_app("app_pages/team.py")
+
+
+def sign_in(at, password):
+    at.text_input[0].set_value(password)
+    at.form_submit_button[0].click().run()
+    assert not at.exception
+
+
+def test_the_team_page_is_locked_without_a_password_setting():
+    at = open_app("app_pages/team.py")
+    assert at.info[0].value.startswith("Set TEAM_PASSWORD")
+    assert not at.text_input
+
+
+def test_wrong_passwords_are_limited(team):
+    for _ in range(5):
+        assert not team.metric
+        sign_in(team, "guess")
+    assert "Too many" in team.error[0].value
+    assert not team.text_input
+
+
+def test_a_team_member_can_approve_a_refund(team):
+    refund = services.refunds().for_order(1001)
+    sign_in(team, "example-only")
+    assert team.metric[0].value == "1"
+    team.button(key=f"approve_{refund['id']}").click().run()
+    assert services.refunds().for_order(1001)["status"] == "waiting"
+    team.button(key="confirm_approval").click().run()
+    assert not team.exception
+    assert services.refunds().for_order(1001)["status"] == "refunded"
+    assert team.dataframe[0].value["Order"][0] == "ORD-1001"
+
+
+def test_a_team_member_can_reject_a_refund(team):
+    refund = services.refunds().for_order(1001)
+    sign_in(team, "example-only")
+    team.button(key=f"reject_{refund['id']}").click().run()
+    assert not team.exception
+    assert services.refunds().for_order(1001)["status"] == "rejected"
+    assert services.store().order(1001)["status"] == "delivered"
+
+
+def test_the_demo_data_can_be_reset(team):
+    sign_in(team, "example-only")
+    team.button(key="reset").click().run()
+    team.button(key="confirm_reset").click().run()
+    assert not team.exception
+    assert services.refunds().all() == []
