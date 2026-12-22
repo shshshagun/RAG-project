@@ -6,6 +6,7 @@ import chromadb
 import streamlit as st
 from google import genai
 
+from graph import SupportGraph
 from knowledge import GeminiEmbedder
 from search import DocumentIndex
 
@@ -26,3 +27,8 @@ def document_index():
     return DocumentIndex(
         GeminiEmbedder(gemini_client()), chromadb.PersistentClient(path="chroma")
     )
+
+
+@st.cache_resource(show_spinner=False)
+def support_graph():
+    return SupportGraph(gemini_client(), gemini_model(), document_index())

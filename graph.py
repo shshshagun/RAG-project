@@ -1,0 +1,130 @@
+"""The agent graph: a router sends each message to the right specialist."""
+
+import json
+import operator
+from typing import Annotated, TypedDict
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+
+from assistant import answer
+
+HISTORY_LIMIT = 10
+
+ROUTER_INSTRUCTIONS = """You sort messages for an online store's support assistant.
+Read the conversation and classify the customer's last message:
+- policy: a question about store rules, shipping, payments, returns or support
+- other: anything that is not about this store
+
+If the message continues the previous topic, for example it only gives an email
+address or an order ID, keep the previous route: {previous}.
+
+Also rewrite the last message as one question that makes sense on its own.
+"""
+
+HELP_REPLY = (
+    "I can help with this store only: policies, orders, payments and refunds. "
+    "What would you like to know?"
+)
+
+
+class ChatState(TypedDict, total=False):
+    messages: Annotated[list, operator.add]  # Remembered for the whole conversation
+    route: str
+    question: str
+    sources: list
+    steps: list
+
+
+def as_contents(messages):
+    """Convert our saved messages into the format Gemini expects."""
+    return [
+        {
+            "role": "user" if message["role"] == "user" else "model",
+            "parts": [{"text": message["text"]}],
+        }
+        for message in messages[-HISTORY_LIMIT:]
+    ]
+
+
+class SupportGraph:
+    routes = ("policy", "other")
+
+    def __init__(self, client, model, index):
+        self.client = client
+        self.model = model
+        self.index = index
+        self.graph = self._build()
+
+    def ask(self, text, conversation_id):
+        """Send one message and return the reply with its sources and steps."""
+        state = self.graph.invoke(
+            {
+                "messages": [{"role": "user", "text": text}],
+                "sources": [],
+                "steps": [],
+            },
+            {"configurable": {"thread_id": conversation_id}},
+        )
+        return {
+            "text": state["messages"][-1]["text"],
+            "sources": state["sources"],
+            "steps": state["steps"],
+        }
+
+    def _build(self):
+        builder = StateGraph(ChatState)
+        builder.add_node("router", self.router)
+        builder.add_node("policy", self.researcher)
+        builder.add_node("other", self.off_topic)
+        builder.add_edge(START, "router")
+        builder.add_conditional_edges(
+            "router", lambda state: state["route"], list(self.routes)
+        )
+        for route in self.routes:
+            builder.add_edge(route, END)
+        return builder.compile(checkpointer=InMemorySaver())
+
+    def router(self, state):
+        last_message = state["messages"][-1]["text"]
+        response = self.client.models.generate_content(
+            model=self.model,
+            contents=as_contents(state["messages"]),
+            config={
+                "system_instruction": ROUTER_INSTRUCTIONS.format(
+                    previous=state.get("route", "none")
+                ),
+                "response_mime_type": "application/json",
+                "response_json_schema": {
+                    "type": "object",
+                    "properties": {
+                        "route": {"type": "string", "enum": list(self.routes)},
+                        "question": {"type": "string"},
+                    },
+                    "required": ["route", "question"],
+                },
+            },
+        )
+        try:
+            choice = json.loads(response.text)
+            route, question = choice["route"], choice["question"]
+        except (TypeError, ValueError, KeyError):
+            route, question = "policy", last_message
+        if route not in self.routes:
+            route = "policy"
+        return {
+            "route": route,
+            "question": question or last_message,
+            "steps": [f"Router chose: {route}"],
+        }
+
+    def researcher(self, state):
+        reply = answer(state["question"], self.index, self.client, self.model)
+        return {
+            "messages": [{"role": "assistant", "text": reply.text}],
+            "sources": reply.sources,
+            "steps": state["steps"] + ["Researcher searched the store documents"],
+        }
+
+    def off_topic(self, state):
+        return {"messages": [{"role": "assistant", "text": HELP_REPLY}]}
