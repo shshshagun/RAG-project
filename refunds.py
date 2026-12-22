@@ -61,6 +61,7 @@ class Refunds:
 
     def send(self, refund_id):
         """Refund an approved request."""
+        before = self.get(refund_id)["status"]
         if not self._change(refund_id, ("waiting", "failed", "unknown"), "processing"):
             return  # Someone else already handled it.
         refund = self.get(refund_id)
@@ -79,7 +80,9 @@ class Refunds:
                 timeout=TIMEOUT,
             )
         except BadRequestError as error:
-            return self._finish(refund_id, "failed", f"Razorpay refused: {error}")
+            # An earlier try may have worked, so this answer does not settle it.
+            status = "unknown" if before == "unknown" else "failed"
+            return self._finish(refund_id, status, f"Razorpay refused: {error}")
         except Exception:
             # The refund may or may not have gone through, so never assume either.
             note = "No clear answer from Razorpay. Try again to find out."

@@ -93,3 +93,14 @@ def test_a_refund_interrupted_by_a_restart_becomes_unknown(store, refunds, paid_
     with store.connect() as db:
         db.execute("UPDATE refunds SET status = 'processing'")
     assert Refunds(store).get(waiting["id"])["status"] == "unknown"
+
+
+def test_a_refused_retry_does_not_prove_that_nothing_was_sent(
+    refunds, approvals, razorpay, paid_order
+):
+    waiting = refunds.draft(paid_order, "Changed my mind")
+    razorpay.refund_error = TimeoutError()
+    approvals.decide(waiting["id"], True)
+    razorpay.refund_error = BadRequestError("still in progress")
+    assert approvals.decide(waiting["id"], True)["status"] == "unknown"
+    assert approvals.decide(waiting["id"], False)["status"] == "unknown"
