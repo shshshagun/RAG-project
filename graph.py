@@ -57,13 +57,16 @@ class ChatState(TypedDict, total=False):
 
 
 def as_contents(messages):
-    """Convert our saved messages into the format Gemini expects."""
+    """Convert the latest messages into Gemini's format, starting with the customer."""
+    recent = messages[-HISTORY_LIMIT:]
+    while recent and recent[0]["role"] != "user":
+        recent = recent[1:]
     return [
         {
             "role": "user" if message["role"] == "user" else "model",
             "parts": [{"text": message["text"]}],
         }
-        for message in messages[-HISTORY_LIMIT:]
+        for message in recent
     ]
 
 
