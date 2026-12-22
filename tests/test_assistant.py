@@ -1,34 +1,46 @@
-from types import SimpleNamespace
+from fakes import FakeGemini
 
-from assistant import MAX_QUESTION_LENGTH, answer, load_documents
+from assistant import answer
+from search import Passage
 
-
-class FakeClient:
-    """Stands in for the Gemini client so tests need no key."""
-
-    def __init__(self):
-        self.calls = []
-        self.models = self
-
-    def generate_content(self, **kwargs):
-        self.calls.append(kwargs)
-        return SimpleNamespace(text="7 days (returns.md)")
+PASSAGES = [
+    Passage("Return within 7 days.", "returns.md", "Return window", 0.1),
+    Passage("Shipping costs Rs 49.", "shipping.md", "Shipping charges", 0.2),
+]
 
 
-def test_loads_both_documents():
-    documents = load_documents()
-    assert "[returns.md]" in documents
-    assert "[shipping.md]" in documents
+class FakeIndex:
+    def __init__(self, passages=PASSAGES):
+        self.passages = passages
+
+    def search(self, question):
+        return self.passages
 
 
-def test_sends_documents_with_question():
-    client = FakeClient()
-    assert answer("How long to return?", client, "test-model") == "7 days (returns.md)"
-    assert "within 7 days" in client.calls[0]["config"]["system_instruction"]
+def files(reply):
+    return [source["file"] for source in reply.sources]
 
 
-def test_rejects_empty_and_long_questions():
-    client = FakeClient()
-    answer("   ", client, "test-model")
-    answer("a" * (MAX_QUESTION_LENGTH + 1), client, "test-model")
-    assert client.calls == []
+def test_the_model_only_sees_the_found_passages():
+    client = FakeGemini("You have 7 days [1].")
+    reply = answer("How long to return?", FakeIndex(), client, "test-model")
+    prompt = client.calls[0]["config"]["system_instruction"]
+    assert "[1] Return within 7 days." in prompt
+    assert reply.text == "You have 7 days [1]."
+
+
+def test_only_cited_passages_are_listed_as_sources():
+    reply = answer("q", FakeIndex(), FakeGemini("Rs 49 [2]."), "test-model")
+    assert files(reply) == ["shipping.md"]
+    assert reply.sources[0]["number"] == 2
+
+
+def test_all_passages_are_listed_when_none_are_cited():
+    reply = answer("q", FakeIndex(), FakeGemini("7 days."), "test-model")
+    assert files(reply) == ["returns.md", "shipping.md"]
+
+
+def test_an_empty_model_reply_is_handled():
+    reply = answer("q", FakeIndex(), FakeGemini(""), "test-model")
+    assert "could not answer" in reply.text
+    assert reply.sources == []
