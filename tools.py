@@ -31,11 +31,12 @@ def rupees(paise):
 
 
 class StoreTools:
-    def __init__(self, store, index, payments, refunds):
+    def __init__(self, store, index, payments, refunds, approvals):
         self.store = store
         self.index = index
         self.payments = payments
         self.refunds = refunds
+        self.approvals = approvals
 
     def find_order(self, order_id, email):
         order = self.store.order_for_customer(order_id, email)
@@ -100,6 +101,7 @@ class StoreTools:
 
     def draft_refund(self, order_id, email, reason):
         refund = self.refunds.draft(self.find_order(order_id, email), reason)
+        self.approvals.start(refund["id"])
         return {
             "result": "Refund request saved. A team member must approve it first.",
             "amount": rupees(refund["amount"]),

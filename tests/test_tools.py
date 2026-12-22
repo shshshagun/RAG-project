@@ -14,7 +14,8 @@ class FakeIndex:
 
 @pytest.fixture
 def tools(store):
-    return StoreTools(store, FakeIndex(), Payments(store, FakeRazorpay()), refunds=None)
+    payments = Payments(store, FakeRazorpay())
+    return StoreTools(store, FakeIndex(), payments, refunds=None, approvals=None)
 
 
 def test_get_order_returns_a_summary_without_the_email(tools):

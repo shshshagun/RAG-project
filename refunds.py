@@ -48,6 +48,35 @@ class Refunds:
             raise StoreError("A refund was already requested for this order.") from None
         return self.get(refund_id)
 
+    def reject(self, refund_id):
+        """Close a request. A refund that may have been sent cannot be rejected."""
+        self._change(refund_id, ("waiting", "failed"), "rejected")
+
+    def send(self, refund_id):
+        """Refund an approved request."""
+        if not self._change(refund_id, ("waiting", "failed", "unknown"), "processing"):
+            return  # Someone else already handled it.
+        self._finish(refund_id, "failed", "Sending refunds is not connected yet.")
+
+    def _change(self, refund_id, allowed, status):
+        """Move a request to a new status, only from one of the allowed ones."""
+        marks = ", ".join("?" for _ in allowed)
+        with self.store.connect() as db:
+            changed = db.execute(
+                f"UPDATE refunds SET status = ?, decided_at = ? "
+                f"WHERE id = ? AND status IN ({marks})",
+                (status, now(), refund_id, *allowed),
+            )
+            return changed.rowcount == 1
+
+    def _finish(self, refund_id, status, note, razorpay_refund_id=None):
+        with self.store.connect() as db:
+            db.execute(
+                "UPDATE refunds SET status = ?, note = ?, razorpay_refund_id = ? "
+                "WHERE id = ?",
+                (status, note, razorpay_refund_id, refund_id),
+            )
+
     def get(self, refund_id):
         with self.store.connect() as db:
             row = db.execute("SELECT * FROM refunds WHERE id = ?", (refund_id,)).fetchone()

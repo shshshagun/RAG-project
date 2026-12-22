@@ -6,6 +6,7 @@ import chromadb
 import streamlit as st
 from google import genai
 
+from approval import ApprovalGraph
 from database import Store
 from graph import SupportGraph
 from knowledge import GeminiEmbedder
@@ -42,6 +43,11 @@ def refunds():
     return Refunds(store())
 
 
+@st.cache_resource(show_spinner=False)
+def approvals():
+    return ApprovalGraph(refunds())
+
+
 @st.cache_resource(show_spinner="Reading the store documents...")
 def document_index():
     return DocumentIndex(
@@ -55,5 +61,5 @@ def support_graph():
         gemini_client(),
         gemini_model(),
         document_index(),
-        StoreTools(store(), document_index(), payments(), refunds()),
+        StoreTools(store(), document_index(), payments(), refunds(), approvals()),
     )

@@ -4,6 +4,7 @@ import pytest
 from conftest import TODAY
 from fakes import FakeGemini, tool_call
 
+from approval import ApprovalGraph
 from graph import HELP_REPLY, SupportGraph
 from refunds import Refunds
 from search import Passage
@@ -28,9 +29,8 @@ def make_graph(store):
     def make(*replies):
         client = FakeGemini(*replies)
         index = FakeIndex()
-        tools = StoreTools(
-            store, index, payments=None, refunds=Refunds(store, lambda: TODAY)
-        )
+        refunds = Refunds(store, lambda: TODAY)
+        tools = StoreTools(store, index, None, refunds, ApprovalGraph(refunds))
         return SupportGraph(client, "test-model", index, tools), client
 
     return make
