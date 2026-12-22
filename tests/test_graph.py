@@ -1,9 +1,11 @@
 import json
 
-from fakes import FakeGemini
+import pytest
+from fakes import FakeGemini, tool_call
 
 from graph import HELP_REPLY, SupportGraph
 from search import Passage
+from tools import StoreTools
 
 
 class FakeIndex:
@@ -19,12 +21,18 @@ def route(name, question="a clear question"):
     return json.dumps({"route": name, "question": question})
 
 
-def make_graph(*replies):
-    client = FakeGemini(*replies)
-    return SupportGraph(client, "test-model", FakeIndex()), client
+@pytest.fixture
+def make_graph(store):
+    def make(*replies):
+        client = FakeGemini(*replies)
+        index = FakeIndex()
+        tools = StoreTools(store, index)
+        return SupportGraph(client, "test-model", index, tools), client
+
+    return make
 
 
-def test_policy_questions_go_to_the_researcher():
+def test_policy_questions_go_to_the_researcher(make_graph):
     graph, _ = make_graph(route("policy", "What is the return window?"), "7 days [1].")
     reply = graph.ask("how long?", "chat-1")
     assert reply["text"] == "7 days [1]."
@@ -33,19 +41,19 @@ def test_policy_questions_go_to_the_researcher():
     assert len(reply["steps"]) == 2
 
 
-def test_off_topic_messages_get_a_fixed_reply():
+def test_off_topic_messages_get_a_fixed_reply(make_graph):
     graph, client = make_graph(route("other"))
     assert graph.ask("Write me a poem", "chat-1")["text"] == HELP_REPLY
     assert len(client.calls) == 1
 
 
-def test_a_broken_router_reply_falls_back_to_the_documents():
+def test_a_broken_router_reply_falls_back_to_the_documents(make_graph):
     graph, _ = make_graph("not json", "7 days [1].")
     assert graph.ask("return window?", "chat-1")["text"] == "7 days [1]."
     assert graph.index.questions == ["return window?"]
 
 
-def test_the_router_sees_the_conversation_and_the_previous_route():
+def test_the_router_sees_the_conversation_and_the_previous_route(make_graph):
     graph, client = make_graph(route("policy"), "7 days [1].", route("other"))
     graph.ask("return window?", "chat-1")
     graph.ask("thanks", "chat-1")
@@ -54,8 +62,23 @@ def test_the_router_sees_the_conversation_and_the_previous_route():
     assert "previous route: policy" in second["config"]["system_instruction"]
 
 
-def test_conversations_are_kept_apart():
+def test_conversations_are_kept_apart(make_graph):
     graph, client = make_graph(route("other"), route("other"))
     graph.ask("hello", "chat-1")
     graph.ask("hi", "chat-2")
     assert len(client.calls[1]["contents"]) == 1
+
+
+def test_the_order_agent_remembers_the_order_id(make_graph):
+    graph, client = make_graph(
+        route("order"),
+        "Which email did you use?",
+        route("order"),
+        tool_call("get_order", order_id="ORD-1001", email="aarav@example.com"),
+        "It was delivered.",
+    )
+    graph.ask("Where is ORD-1001?", "chat-1")
+    reply = graph.ask("aarav@example.com", "chat-1")
+    assert reply["text"] == "It was delivered."
+    assert reply["steps"] == ["Router chose: order", "Looked up the order"]
+    assert "ORD-1001" in str(client.calls[3]["contents"][0])

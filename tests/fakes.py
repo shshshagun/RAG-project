@@ -4,6 +4,8 @@ import re
 import zlib
 from types import SimpleNamespace
 
+from google.genai import types
+
 SIZE = 512
 
 
@@ -38,6 +40,13 @@ class FakeGemini:
         self.models = self
 
     def generate_content(self, *, model, contents, config=None):
-        self.calls.append({"contents": contents, "config": config})
+        self.calls.append({"contents": list(contents), "config": config})
         reply = self.replies.pop(0)
-        return SimpleNamespace(text=reply) if isinstance(reply, str) else reply
+        return SimpleNamespace(text=reply, function_calls=None) if isinstance(reply, str) else reply
+
+
+def tool_call(name, **arguments):
+    """A model reply that asks for one tool to be run."""
+    call = types.FunctionCall(id=f"call-{name}", name=name, args=arguments)
+    content = types.Content(role="model", parts=[types.Part(function_call=call)])
+    return types.GenerateContentResponse(candidates=[types.Candidate(content=content)])

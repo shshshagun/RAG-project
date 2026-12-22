@@ -7,6 +7,7 @@ from typing import Annotated, TypedDict
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
+from agent import run_agent
 from assistant import answer
 
 HISTORY_LIMIT = 10
@@ -14,12 +15,21 @@ HISTORY_LIMIT = 10
 ROUTER_INSTRUCTIONS = """You sort messages for an online store's support assistant.
 Read the conversation and classify the customer's last message:
 - policy: a question about store rules, shipping, payments, returns or support
+- order: the customer wants to see or check one of their orders
 - other: anything that is not about this store
 
 If the message continues the previous topic, for example it only gives an email
 address or an order ID, keep the previous route: {previous}.
 
 Also rewrite the last message as one question that makes sense on its own.
+"""
+
+ORDER_INSTRUCTIONS = """You are the order agent for an online store.
+Use the tools to help with the customer's own order.
+Every order tool needs both the order ID and the email address used for the order.
+If one is missing, ask for it. Never guess either of them.
+If a tool returns an error, explain it plainly.
+Only state facts that a tool returned. Keep replies short and friendly.
 """
 
 HELP_REPLY = (
@@ -48,12 +58,13 @@ def as_contents(messages):
 
 
 class SupportGraph:
-    routes = ("policy", "other")
+    routes = ("policy", "order", "other")
 
-    def __init__(self, client, model, index):
+    def __init__(self, client, model, index, tools):
         self.client = client
         self.model = model
         self.index = index
+        self.tools = tools
         self.graph = self._build()
 
     def ask(self, text, conversation_id):
@@ -76,6 +87,7 @@ class SupportGraph:
         builder = StateGraph(ChatState)
         builder.add_node("router", self.router)
         builder.add_node("policy", self.researcher)
+        builder.add_node("order", self.order_agent)
         builder.add_node("other", self.off_topic)
         builder.add_edge(START, "router")
         builder.add_conditional_edges(
@@ -124,6 +136,18 @@ class SupportGraph:
             "messages": [{"role": "assistant", "text": reply.text}],
             "sources": reply.sources,
             "steps": state["steps"] + ["Researcher searched the store documents"],
+        }
+
+    def order_agent(self, state):
+        return self._specialist(state, ORDER_INSTRUCTIONS, self.tools.order_tools())
+
+    def _specialist(self, state, instructions, tools):
+        text, used = run_agent(
+            self.client, self.model, instructions, as_contents(state["messages"]), tools
+        )
+        return {
+            "messages": [{"role": "assistant", "text": text}],
+            "steps": state["steps"] + used,
         }
 
     def off_topic(self, state):
