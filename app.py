@@ -47,4 +47,5 @@ except StoreError as error:
     st.error(str(error), title="ResolveAI cannot start", icon=":material/lock:")
     st.stop()
 
+services.store().refresh_demo_dates()
 page.run()
