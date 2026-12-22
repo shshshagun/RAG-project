@@ -54,6 +54,24 @@ def test_a_live_razorpay_key_stops_the_app(monkeypatch):
 def test_a_question_gets_a_reply_with_sources(chat):
     chat.chat_input[0].set_value("How long to return?").run()
     assert not chat.exception
-    shown = [element.value for element in chat.markdown]
+    shown = [element.value for element in [*chat.markdown, *chat.caption]]
     assert "Reply to: How long to return?" in shown
     assert any("returns.md" in text for text in shown)
+
+
+def test_a_suggestion_is_asked_once(chat):
+    chat.pills[0].set_value(chat.pills[0].options[0]).run()
+    assert not chat.exception
+    assert [m["role"] for m in chat.session_state["messages"]] == ["user", "assistant"]
+    chat.run()
+    assert len(chat.session_state["messages"]) == 2
+
+
+def test_a_demo_order_can_be_picked_and_the_chat_restarted(chat):
+    chat.button(key="track_ORD-1001").click().run()
+    asked = chat.session_state["messages"][0]["text"]
+    assert "ORD-1001" in asked and "aarav@example.com" in asked
+    first = chat.session_state["conversation_id"]
+    chat.sidebar.button[0].click().run()
+    assert chat.session_state["messages"] == []
+    assert chat.session_state["conversation_id"] != first
