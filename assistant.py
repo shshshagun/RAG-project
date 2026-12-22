@@ -1,37 +1,71 @@
-"""Answers customer questions using only the store documents."""
+"""Answers policy questions using only passages found in the store documents (RAG)."""
 
-from pathlib import Path
-
-DOCS_DIR = Path(__file__).parent / "docs"
-MAX_QUESTION_LENGTH = 500
+import os
+import re
+from dataclasses import dataclass, field
 
 INSTRUCTIONS = """You are the support assistant for an online store.
-Answer using only the store documents below, and name the file you used.
-If the answer is not in the documents, say you don't know.
+Answer the question using only the numbered passages below.
+Put the passage number after each fact, like this: [1].
+Keep the answer short and friendly.
+If the passages do not contain the answer, reply with only the word UNKNOWN.
 
-Store documents:
-{documents}
+Passages:
+{passages}
 """
 
+UNKNOWN_REPLY = (
+    "I don't know. I couldn't find that in the store's documents, "
+    "so please contact our support team."
+)
 
-def load_documents(folder=DOCS_DIR):
-    """Join all documents into one text, each labelled with its file name."""
-    return "\n\n".join(
-        f"[{path.name}]\n{path.read_text(encoding='utf-8')}"
-        for path in sorted(folder.glob("*.md"))
+# Passages further away than this are treated as unrelated (0 = same meaning).
+# This is a starting value. Tune it with the distances printed by the evaluation script.
+DEFAULT_MAX_DISTANCE = 0.5
+
+
+def max_distance():
+    return float(os.getenv("MAX_DISTANCE") or DEFAULT_MAX_DISTANCE)
+
+
+@dataclass
+class Answer:
+    text: str
+    sources: list = field(default_factory=list)
+
+
+def answer(question, index, client, model):
+    """Find relevant passages, then let the model answer from them."""
+    limit = max_distance()
+    passages = [p for p in index.search(question) if p.distance <= limit]
+    if not passages:
+        return Answer(UNKNOWN_REPLY)
+    numbered = "\n\n".join(
+        f"[{number}] {passage.text}" for number, passage in enumerate(passages, 1)
     )
-
-
-def answer(question, client, model):
-    """Send the question and the documents to the model and return its reply."""
-    question = question.strip()
-    if not question:
-        return "Please type a question."
-    if len(question) > MAX_QUESTION_LENGTH:
-        return f"Please keep your question under {MAX_QUESTION_LENGTH} characters."
     response = client.models.generate_content(
         model=model,
         contents=question,
-        config={"system_instruction": INSTRUCTIONS.format(documents=load_documents())},
+        config={"system_instruction": INSTRUCTIONS.format(passages=numbered)},
     )
-    return response.text or "Sorry, I could not answer that."
+    text = (response.text or "").strip()
+    if not text:
+        return Answer("Sorry, I could not answer that. Please try again.")
+    if text.strip(".").upper() == "UNKNOWN":
+        return Answer(UNKNOWN_REPLY)
+    return Answer(text, cited_sources(text, passages))
+
+
+def cited_sources(text, passages):
+    """List the passages the answer points to, or all of them if it names none."""
+    cited = {int(number) for number in re.findall(r"\[(\d+)\]", text)}
+    sources = [
+        {
+            "number": number,
+            "file": passage.source,
+            "section": passage.section,
+            "text": passage.text,
+        }
+        for number, passage in enumerate(passages, 1)
+    ]
+    return [source for source in sources if source["number"] in cited] or sources

@@ -2,6 +2,7 @@
 
 import re
 import zlib
+from types import SimpleNamespace
 
 SIZE = 512
 
@@ -26,3 +27,17 @@ class WordEmbedder:
         for word in re.findall(r"[a-z0-9]{4,}", text.lower()):
             vector[zlib.crc32(word.encode()) % SIZE] += 1.0
         return vector
+
+
+class FakeGemini:
+    """Returns prepared replies in order and records what it was asked."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.calls = []
+        self.models = self
+
+    def generate_content(self, *, model, contents, config=None):
+        self.calls.append({"contents": contents, "config": config})
+        reply = self.replies.pop(0)
+        return SimpleNamespace(text=reply) if isinstance(reply, str) else reply
