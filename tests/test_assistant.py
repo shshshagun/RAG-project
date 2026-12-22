@@ -1,6 +1,6 @@
 from fakes import FakeGemini
 
-from assistant import answer
+from assistant import UNKNOWN_REPLY, answer
 from search import Passage
 
 PASSAGES = [
@@ -44,3 +44,24 @@ def test_an_empty_model_reply_is_handled():
     reply = answer("q", FakeIndex(), FakeGemini(""), "test-model")
     assert "could not answer" in reply.text
     assert reply.sources == []
+
+
+def test_unrelated_passages_give_unknown_without_calling_the_model():
+    far = [Passage("Gift cards", "gift-cards.md", "Limits", 0.9)]
+    client = FakeGemini()
+    reply = answer("Who won the match?", FakeIndex(far), client, "test-model")
+    assert reply.text == UNKNOWN_REPLY
+    assert client.calls == []
+
+
+def test_the_model_can_say_the_answer_is_unknown():
+    reply = answer("q", FakeIndex(), FakeGemini("UNKNOWN."), "test-model")
+    assert reply.text == UNKNOWN_REPLY
+    assert reply.sources == []
+
+
+def test_the_distance_limit_can_be_changed(monkeypatch):
+    monkeypatch.setenv("MAX_DISTANCE", "0.15")
+    client = FakeGemini("7 days [1].")
+    answer("q", FakeIndex(), client, "test-model")
+    assert "Shipping" not in client.calls[0]["config"]["system_instruction"]
