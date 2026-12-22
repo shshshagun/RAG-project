@@ -19,6 +19,18 @@ page = st.navigation(
             icon=":material/chat:",
             help="Ask the assistant about store policies, an order or a refund.",
         ),
+        st.Page(
+            "app_pages/shop.py",
+            title="Shop",
+            icon=":material/storefront:",
+            help="Browse the made-up products and place a mock order.",
+        ),
+        st.Page(
+            "app_pages/orders.py",
+            title="Your order",
+            icon=":material/package_2:",
+            help="Track an order, pay for it in test mode or ask for a refund.",
+        ),
     ],
     position="top",
 )

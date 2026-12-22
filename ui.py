@@ -10,6 +10,15 @@ ORDER_STATUS = {
     "refunded": ("Refunded", ":material/undo:", "gray"),
 }
 
+REFUND_STATUS = {
+    "waiting": ("Waiting for approval", ":material/schedule:", "orange"),
+    "processing": ("Being sent", ":material/sync:", "blue"),
+    "refunded": ("Refunded", ":material/check_circle:", "green"),
+    "rejected": ("Rejected", ":material/close:", "gray"),
+    "failed": ("Not sent", ":material/error:", "red"),
+    "unknown": ("Result unknown", ":material/help:", "orange"),
+}
+
 
 def status_badge(statuses, status):
     label, icon, color = statuses[status]
