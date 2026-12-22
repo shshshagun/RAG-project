@@ -47,7 +47,7 @@ def show_progress(order):
         for number, stage in enumerate(STAGES):
             label = "Order placed" if number == 0 else ORDER_STATUS[stage][0]
             icon = "check_circle" if number <= reached else "radio_button_unchecked"
-            color = "primary" if number <= reached else "gray"
+            color = "green" if number <= reached else "gray"
             st.markdown(f":{color}[:material/{icon}: {label}]")
 
 

@@ -24,7 +24,7 @@ def message_problem(text, messages_so_far=0):
         return "This conversation has reached its limit. Please start a new chat."
     if any(is_card_number(number) for number in LONG_NUMBER.findall(text)):
         return (
-            "That looks like a card number, so I did not read or save it. "
+            "That looks like a card number, so I did not send it to the AI model. "
             "Please never share card details in chat."
         )
     if INJECTION.search(text):
