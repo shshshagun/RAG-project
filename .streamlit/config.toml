@@ -1,0 +1,32 @@
+[theme]
+font = "'Instrument Sans':https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&display=swap"
+headingFontWeights = [650, 600, 600, 600, 600, 600]
+baseRadius = "0.75rem"
+buttonRadius = "full"
+linkUnderline = false
+paddingTop = "2rem"
+paddingBottom = "3rem"
+
+[theme.light]
+primaryColor = "#0F766E"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EFF5F3"
+textColor = "#16211F"
+linkColor = "#0F766E"
+borderColor = "#D5E0DD"
+
+[theme.dark]
+primaryColor = "#0F8378"
+backgroundColor = "#0F1615"
+secondaryBackgroundColor = "#1A2523"
+textColor = "#E6EFED"
+linkColor = "#5EC9BC"
+borderColor = "#2C3B38"
+
+[theme.light.sidebar]
+backgroundColor = "#F5F9F8"
+secondaryBackgroundColor = "#E5EEEB"
+
+[theme.dark.sidebar]
+backgroundColor = "#141D1B"
+secondaryBackgroundColor = "#1F2B29"
