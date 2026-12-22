@@ -7,8 +7,8 @@ import streamlit as st
 
 import services
 from demo_data import EXAMPLES
+from guardrails import MAX_MESSAGE_LENGTH
 
-MAX_QUESTION_LENGTH = 500
 SUGGESTIONS = {
     ":material/undo: Return an item": "How long do I have to return an item?",
     ":material/local_shipping: Shipping cost": "How much does shipping cost?",
@@ -100,7 +100,7 @@ if not os.getenv("GEMINI_API_KEY"):
     st.stop()
 
 typed = st.chat_input(
-    "Type your question", max_chars=MAX_QUESTION_LENGTH, submit_mode="disable"
+    "Type your question", max_chars=MAX_MESSAGE_LENGTH, submit_mode="disable"
 )
 question = typed or st.session_state.pop("next_question", None)
 

@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 
 from agent import run_agent
 from assistant import answer
+from guardrails import message_problem
 
 HISTORY_LIMIT = 10
 
@@ -81,6 +82,13 @@ class SupportGraph:
 
         on_step is called with each finished step, so the screen can show progress.
         """
+        thread = {"configurable": {"thread_id": conversation_id}}
+        saved = self.graph.get_state(thread).values.get("messages", [])
+        asked = sum(message["role"] == "user" for message in saved)
+        if problem := message_problem(text, asked):
+            # Blocked messages are not remembered and never reach the model.
+            return {"text": problem, "sources": [], "steps": ["Stopped by a safety check"]}
+
         shown = 0
         for state in self.graph.stream(
             {
@@ -88,7 +96,7 @@ class SupportGraph:
                 "sources": [],
                 "steps": [],
             },
-            {"configurable": {"thread_id": conversation_id}},
+            thread,
             stream_mode="values",
         ):
             for step in state["steps"][shown:]:

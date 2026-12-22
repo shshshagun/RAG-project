@@ -113,3 +113,12 @@ def test_each_step_is_reported_once(make_graph):
         seen = []
         reply = graph.ask(message, "chat-1", seen.append)
         assert seen == reply["steps"]
+
+
+def test_blocked_messages_never_reach_the_model(make_graph):
+    graph, client = make_graph(route("other"))
+    reply = graph.ask("My card is 4111 1111 1111 1111", "chat-1")
+    assert "card number" in reply["text"]
+    assert client.calls == []
+    graph.ask("hello", "chat-1")
+    assert "4111" not in str(client.calls)
