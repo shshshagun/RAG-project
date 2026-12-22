@@ -4,7 +4,10 @@ import sqlite3
 import uuid
 from datetime import date, datetime, timezone
 
+from razorpay.errors import BadRequestError
+
 from errors import StoreError
+from payments import TIMEOUT
 
 RETURN_DAYS = 7
 
@@ -26,9 +29,13 @@ def refund_problem(order, today):
 
 
 class Refunds:
-    def __init__(self, store, today=date.today):
+    def __init__(self, store, client=None, today=date.today):
         self.store = store
+        self.client = client
         self.today = today
+        with store.connect() as db:
+            # The app stopped in the middle of sending, so the result is not known.
+            db.execute("UPDATE refunds SET status = 'unknown' WHERE status = 'processing'")
 
     def draft(self, order, reason):
         """Save a refund request. Nothing is sent until a person approves it."""
@@ -56,7 +63,42 @@ class Refunds:
         """Refund an approved request."""
         if not self._change(refund_id, ("waiting", "failed", "unknown"), "processing"):
             return  # Someone else already handled it.
-        self._finish(refund_id, "failed", "Sending refunds is not connected yet.")
+        refund = self.get(refund_id)
+        order = self.store.order(refund["order_number"])
+        if order["demo_payment"]:
+            note = "Made-up demo payment, so nothing was sent to Razorpay."
+            return self._refunded(refund, None, note)
+        if self.client is None:
+            return self._finish(refund_id, "failed", "Razorpay test keys are missing.")
+        try:
+            result = self.client.payment.refund(
+                order["payment_id"],
+                {"amount": refund["amount"]},
+                # The same key on every try, so Razorpay refunds only once.
+                headers={"X-Refund-Idempotency": refund_id},
+                timeout=TIMEOUT,
+            )
+        except BadRequestError as error:
+            return self._finish(refund_id, "failed", f"Razorpay refused: {error}")
+        except Exception:
+            # The refund may or may not have gone through, so never assume either.
+            note = "No clear answer from Razorpay. Try again to find out."
+            return self._finish(refund_id, "unknown", note)
+        if result.get("status") == "failed":
+            return self._finish(refund_id, "failed", "Razorpay could not refund this.")
+        self._refunded(refund, result["id"], "Sent through Razorpay test mode.")
+
+    def _refunded(self, refund, razorpay_refund_id, note):
+        with self.store.connect() as db:
+            db.execute(
+                "UPDATE orders SET status = 'refunded' WHERE number = ?",
+                (refund["order_number"],),
+            )
+            db.execute(
+                "UPDATE refunds SET status = 'refunded', note = ?, "
+                "razorpay_refund_id = ? WHERE id = ?",
+                (note, razorpay_refund_id, refund["id"]),
+            )
 
     def _change(self, refund_id, allowed, status):
         """Move a request to a new status, only from one of the allowed ones."""
@@ -69,12 +111,11 @@ class Refunds:
             )
             return changed.rowcount == 1
 
-    def _finish(self, refund_id, status, note, razorpay_refund_id=None):
+    def _finish(self, refund_id, status, note):
         with self.store.connect() as db:
             db.execute(
-                "UPDATE refunds SET status = ?, note = ?, razorpay_refund_id = ? "
-                "WHERE id = ?",
-                (status, note, razorpay_refund_id, refund_id),
+                "UPDATE refunds SET status = ?, note = ? WHERE id = ?",
+                (status, note, refund_id),
             )
 
     def get(self, refund_id):

@@ -7,7 +7,7 @@ from refunds import Refunds, refund_problem
 
 @pytest.fixture
 def refunds(store):
-    return Refunds(store, lambda: TODAY)
+    return Refunds(store, today=lambda: TODAY)
 
 
 @pytest.mark.parametrize(

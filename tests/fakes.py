@@ -57,6 +57,9 @@ class FakeRazorpay:
 
     def __init__(self):
         self.payment_link = self
+        self.payment = self
+        self.refunds = {}
+        self.refund_error = None
         self.links = {}
 
     def create(self, data, **options):
@@ -80,3 +83,14 @@ class FakeRazorpay:
         paid = link["amount"] if amount is None else amount
         payment = {"payment_id": f"pay_{link_id}", "amount": paid, "status": "captured"}
         link.update(status="paid", amount_paid=paid, payments=[payment])
+
+    def refund(self, payment_id, data, headers, **options):
+        """Like Razorpay, return the first refund again when the key is repeated."""
+        key = headers["X-Refund-Idempotency"]
+        refund_id = f"rfnd_{len(self.refunds) + 1}"
+        found = self.refunds.setdefault(
+            key, {**data, "id": refund_id, "payment_id": payment_id, "status": "pending"}
+        )
+        if self.refund_error:
+            raise self.refund_error
+        return found

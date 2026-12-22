@@ -33,14 +33,18 @@ def store():
 
 
 @st.cache_resource(show_spinner=False)
+def razorpay_client():
+    return make_client(os.getenv("RAZORPAY_KEY_ID"), os.getenv("RAZORPAY_KEY_SECRET"))
+
+
+@st.cache_resource(show_spinner=False)
 def payments():
-    client = make_client(os.getenv("RAZORPAY_KEY_ID"), os.getenv("RAZORPAY_KEY_SECRET"))
-    return Payments(store(), client)
+    return Payments(store(), razorpay_client())
 
 
 @st.cache_resource(show_spinner=False)
 def refunds():
-    return Refunds(store())
+    return Refunds(store(), razorpay_client())
 
 
 @st.cache_resource(show_spinner=False)

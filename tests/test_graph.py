@@ -29,7 +29,7 @@ def make_graph(store):
     def make(*replies):
         client = FakeGemini(*replies)
         index = FakeIndex()
-        refunds = Refunds(store, lambda: TODAY)
+        refunds = Refunds(store, today=lambda: TODAY)
         tools = StoreTools(store, index, None, refunds, ApprovalGraph(refunds))
         return SupportGraph(client, "test-model", index, tools), client
 

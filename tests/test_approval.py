@@ -7,7 +7,7 @@ from refunds import Refunds
 
 @pytest.fixture
 def refunds(store):
-    return Refunds(store, lambda: TODAY)
+    return Refunds(store, today=lambda: TODAY)
 
 
 @pytest.fixture
@@ -37,3 +37,11 @@ def test_a_paused_request_survives_a_restart(refunds, waiting):
     ApprovalGraph(refunds).start(waiting)
     after_restart = ApprovalGraph(refunds)
     assert after_restart.decide(waiting, False)["status"] == "rejected"
+
+
+def test_a_demo_order_is_refunded_without_calling_razorpay(store, refunds, waiting):
+    refund = ApprovalGraph(refunds).decide(waiting, True)
+    assert refund["status"] == "refunded"
+    assert refund["razorpay_refund_id"] is None
+    assert "nothing was sent" in refund["note"]
+    assert store.order(1001)["status"] == "refunded"
