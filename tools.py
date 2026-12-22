@@ -31,10 +31,11 @@ def rupees(paise):
 
 
 class StoreTools:
-    def __init__(self, store, index, payments):
+    def __init__(self, store, index, payments, refunds):
         self.store = store
         self.index = index
         self.payments = payments
+        self.refunds = refunds
 
     def find_order(self, order_id, email):
         order = self.store.order_for_customer(order_id, email)
@@ -94,6 +95,33 @@ class StoreTools:
                 "Check with Razorpay whether an order has been paid.",
                 ORDER_FIELDS,
                 self.check_payment,
+            ),
+        ]
+
+    def draft_refund(self, order_id, email, reason):
+        refund = self.refunds.draft(self.find_order(order_id, email), reason)
+        return {
+            "result": "Refund request saved. A team member must approve it first.",
+            "amount": rupees(refund["amount"]),
+        }
+
+    def refund_tools(self):
+        return [
+            self._search_docs_tool(),
+            self._get_order_tool(),
+            Tool(
+                "draft_refund",
+                "Asked the team to approve a refund",
+                "Check the refund rules and ask a team member to approve a refund.",
+                {
+                    "type": "object",
+                    "properties": {
+                        **ORDER_FIELDS["properties"],
+                        "reason": {"type": "string", "description": "Customer's reason"},
+                    },
+                    "required": ["order_id", "email", "reason"],
+                },
+                self.draft_refund,
             ),
         ]
 

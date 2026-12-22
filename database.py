@@ -13,9 +13,10 @@ FREE_SHIPPING_ABOVE = 499_00
 SHIPPING_CHARGE = 49_00
 
 # Raise this when the tables change. Older demo databases are then rebuilt.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
+DROP TABLE IF EXISTS refunds;
 DROP TABLE IF EXISTS order_items;
 DROP TABLE IF EXISTS orders;
 DROP TABLE IF EXISTS customers;
@@ -55,6 +56,22 @@ CREATE TABLE order_items (
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     price INTEGER NOT NULL
 );
+CREATE TABLE refunds (
+    id TEXT PRIMARY KEY,  -- Also sent to Razorpay, so a retry cannot refund twice
+    order_number INTEGER NOT NULL REFERENCES orders (number),
+    amount INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (
+        status IN ('waiting', 'processing', 'refunded', 'rejected', 'failed', 'unknown')
+    ),
+    razorpay_refund_id TEXT,
+    note TEXT,
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
+-- The database itself allows only one open or finished refund per order.
+CREATE UNIQUE INDEX one_refund_per_order ON refunds (order_number)
+    WHERE status != 'rejected';
 """
 
 

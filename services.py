@@ -10,6 +10,7 @@ from database import Store
 from graph import SupportGraph
 from knowledge import GeminiEmbedder
 from payments import Payments, make_client
+from refunds import Refunds
 from search import DocumentIndex
 from tools import StoreTools
 
@@ -36,6 +37,11 @@ def payments():
     return Payments(store(), client)
 
 
+@st.cache_resource(show_spinner=False)
+def refunds():
+    return Refunds(store())
+
+
 @st.cache_resource(show_spinner="Reading the store documents...")
 def document_index():
     return DocumentIndex(
@@ -49,5 +55,5 @@ def support_graph():
         gemini_client(),
         gemini_model(),
         document_index(),
-        StoreTools(store(), document_index(), payments()),
+        StoreTools(store(), document_index(), payments(), refunds()),
     )

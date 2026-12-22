@@ -11,7 +11,7 @@ QUESTION = [{"role": "user", "parts": [{"text": "Where is my order?"}]}]
 def run(store):
     def run_with(*replies):
         client = FakeGemini(*replies)
-        tools = StoreTools(store, index=None, payments=None).order_tools()
+        tools = StoreTools(store, index=None, payments=None, refunds=None).order_tools()
         return run_agent(client, "test-model", "Help.", QUESTION, tools), client
 
     return run_with
