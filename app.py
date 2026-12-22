@@ -1,12 +1,12 @@
 """Streamlit chat screen. Run with: streamlit run app.py"""
 
 import os
+import uuid
 
 import streamlit as st
 from dotenv import load_dotenv
 
 import services
-from assistant import answer
 
 MAX_QUESTION_LENGTH = 500
 
@@ -31,6 +31,7 @@ if not os.getenv("GEMINI_API_KEY"):
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
+    st.session_state.conversation_id = uuid.uuid4().hex
 
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
@@ -42,14 +43,11 @@ if question := st.chat_input("Your question", max_chars=MAX_QUESTION_LENGTH):
     st.chat_message("user").markdown(question)
     with st.chat_message("assistant"):
         try:
-            with st.spinner("Searching the store documents..."):
-                reply = answer(
-                    question,
-                    services.document_index(),
-                    services.gemini_client(),
-                    services.gemini_model(),
+            with st.spinner("Working on it..."):
+                reply = services.support_graph().ask(
+                    question, st.session_state.conversation_id
                 )
-            text, sources = reply.text, reply.sources
+            text, sources = reply["text"], reply["sources"]
         except Exception as error:
             text = f"The model could not be reached ({type(error).__name__}). Please try again."
             sources = []

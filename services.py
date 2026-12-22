@@ -6,8 +6,11 @@ import chromadb
 import streamlit as st
 from google import genai
 
+from database import Store
+from graph import SupportGraph
 from knowledge import GeminiEmbedder
 from search import DocumentIndex
+from tools import StoreTools
 
 DEFAULT_MODEL = "gemini-flash-latest"
 
@@ -21,8 +24,23 @@ def gemini_client():
     return genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
 
+@st.cache_resource(show_spinner=False)
+def store():
+    return Store(os.getenv("STORE_DB") or "store.db")
+
+
 @st.cache_resource(show_spinner="Reading the store documents...")
 def document_index():
     return DocumentIndex(
         GeminiEmbedder(gemini_client()), chromadb.PersistentClient(path="chroma")
+    )
+
+
+@st.cache_resource(show_spinner=False)
+def support_graph():
+    return SupportGraph(
+        gemini_client(),
+        gemini_model(),
+        document_index(),
+        StoreTools(store(), document_index()),
     )

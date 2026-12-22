@@ -1,0 +1,49 @@
+import pytest
+
+from database import Store, order_number
+
+
+def test_demo_data_is_created_once(store):
+    assert len(store.products()) == 10
+    assert store.order(1030)["id"] == "ORD-1030"
+    assert store.order(1031) is None
+    store.create_order("Asha", "asha@example.com", {1: 1})
+    assert Store(store.path).order(1031)["customer"] == "Asha"
+
+
+def test_every_demo_example_exists(store):
+    from demo_data import EXAMPLES
+
+    for order, email, _ in EXAMPLES:
+        assert store.order_for_customer(order, email)
+
+
+def test_totals_use_database_prices_and_shipping(store):
+    small = store.create_order("Asha", "Asha@Example.com ", {5: 1})
+    assert (small["shipping"], small["total"]) == (49_00, 448_00)
+    assert small["email"] == "asha@example.com"
+    assert small["status"] == "awaiting_payment"
+    large = store.create_order("Asha", "asha@example.com", {5: 2, 9: 0})
+    assert (large["shipping"], large["total"]) == (0, 798_00)
+    assert len(large["items"]) == 1
+
+
+def test_an_empty_order_is_refused(store):
+    with pytest.raises(ValueError):
+        store.create_order("Asha", "asha@example.com", {1: 0})
+
+
+@pytest.mark.parametrize("text", ["ORD-1001", "ord 1001", "#1001", 1001])
+def test_order_ids_can_be_typed_in_different_ways(text):
+    assert order_number(text) == 1001
+
+
+@pytest.mark.parametrize("text", ["", "hello", "1001; DROP TABLE orders", None])
+def test_bad_order_ids_are_ignored(store, text):
+    assert order_number(text) is None
+    assert store.order_for_customer(text, "aarav@example.com") is None
+
+
+def test_an_order_is_hidden_when_the_email_does_not_match(store):
+    assert store.order_for_customer("ORD-1001", " Aarav@Example.com ")["id"] == "ORD-1001"
+    assert store.order_for_customer("ORD-1001", "diya@example.com") is None
