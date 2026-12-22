@@ -70,6 +70,13 @@ class StoreTools:
             "amount": rupees(order["total"]),
         }
 
+    def check_payment(self, order_id, email):
+        order = self.payments.check(self.find_order(order_id, email))
+        return {
+            "paid": order["status"] != "awaiting_payment",
+            "status": order["status"].replace("_", " "),
+        }
+
     def order_tools(self):
         return [
             self._search_docs_tool(),
@@ -80,6 +87,13 @@ class StoreTools:
                 "Get the Razorpay test payment link for an unpaid order.",
                 ORDER_FIELDS,
                 self.create_payment_link,
+            ),
+            Tool(
+                "check_payment",
+                "Checked the payment",
+                "Check with Razorpay whether an order has been paid.",
+                ORDER_FIELDS,
+                self.check_payment,
             ),
         ]
 

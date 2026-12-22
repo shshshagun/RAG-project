@@ -47,3 +47,28 @@ def test_missing_keys_and_failed_calls_are_explained(store):
     with pytest.raises(StoreError, match="could not be reached"):
         Payments(store, object()).payment_link(store.order(1004))
     assert store.order(1004)["payment_link_url"] is None
+
+
+def test_an_order_is_confirmed_after_payment(store, payments, razorpay):
+    payments.payment_link(store.order(1004))
+    assert payments.check(store.order(1004))["status"] == "awaiting_payment"
+    razorpay.pay("plink_1")
+    order = payments.check(store.order(1004))
+    assert (order["status"], order["payment_id"]) == ("confirmed", "pay_plink_1")
+
+
+def test_a_payment_with_the_wrong_amount_is_not_accepted(store, payments, razorpay):
+    payments.payment_link(store.order(1004))
+    razorpay.pay("plink_1", amount=100)
+    assert payments.check(store.order(1004))["status"] == "awaiting_payment"
+
+
+def test_an_expired_link_is_replaced(store, payments, razorpay):
+    payments.payment_link(store.order(1004))
+    razorpay.links["plink_1"]["status"] = "expired"
+    order = payments.check(store.order(1004))
+    assert payments.payment_link(order).endswith("plink_2")
+
+
+def test_an_order_without_a_link_is_left_alone(store, payments):
+    assert payments.check(store.order(1004))["status"] == "awaiting_payment"

@@ -46,6 +46,18 @@ class Payments:
             order["number"], link["id"], link["short_url"]
         )
 
+    def check(self, order):
+        """Ask Razorpay whether the order is paid, and return the updated order."""
+        if order["status"] != "awaiting_payment" or not order["payment_link_id"]:
+            return order
+        link = self._call("fetch", order["payment_link_id"])
+        if link["status"] in ("expired", "cancelled"):
+            self.store.clear_payment_link(order["number"], link["id"])
+        payment_id = captured_payment(link, order["total"])
+        if payment_id:
+            self.store.mark_paid(order["number"], payment_id)
+        return self.store.order(order["number"])
+
     def _call(self, action, value):
         if self.client is None:
             raise StoreError("Payments are switched off: Razorpay test keys are missing.")
@@ -53,3 +65,13 @@ class Payments:
             return getattr(self.client.payment_link, action)(value, timeout=TIMEOUT)
         except Exception as error:
             raise StoreError("Razorpay could not be reached. Please try again.") from error
+
+
+def captured_payment(link, total):
+    """Return the payment ID only if the full amount really arrived."""
+    if link["status"] != "paid" or link["currency"] != "INR":
+        return None
+    for payment in link["payments"] or []:
+        if payment["status"] == "captured" and payment["amount"] == total:
+            return payment["payment_id"]
+    return None

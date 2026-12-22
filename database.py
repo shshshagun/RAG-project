@@ -162,6 +162,23 @@ class Store:
             )
         return self.order(number)["payment_link_url"]
 
+    def clear_payment_link(self, number, link_id):
+        """Forget a link that can no longer be paid, so a new one can be made."""
+        with self.connect() as db:
+            db.execute(
+                "UPDATE orders SET payment_link_id = NULL, payment_link_url = NULL "
+                "WHERE number = ? AND payment_link_id = ?",
+                (number, link_id),
+            )
+
+    def mark_paid(self, number, payment_id):
+        with self.connect() as db:
+            db.execute(
+                "UPDATE orders SET status = 'confirmed', payment_id = ? "
+                "WHERE number = ? AND status = 'awaiting_payment'",
+                (payment_id, number),
+            )
+
     def reset(self, today=None):
         """Delete everything and put the demo data back."""
         with self.connect() as db:

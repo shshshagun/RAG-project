@@ -70,3 +70,13 @@ class FakeRazorpay:
             "payments": None,
         }
         return self.links[link_id]
+
+    def fetch(self, link_id, **options):
+        return self.links[link_id]
+
+    def pay(self, link_id, amount=None):
+        """Pretend that the customer paid the link."""
+        link = self.links[link_id]
+        paid = link["amount"] if amount is None else amount
+        payment = {"payment_id": f"pay_{link_id}", "amount": paid, "status": "captured"}
+        link.update(status="paid", amount_paid=paid, payments=[payment])
