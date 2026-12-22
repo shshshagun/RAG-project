@@ -1,23 +1,59 @@
 # ResolveAI
 
-An AI support assistant for a made-up online store.
+An AI support assistant for a made-up online store. It answers policy questions from the store's documents, looks up orders, takes mock orders in Razorpay test mode, and sends a refund only after a person approves it.
 
-## What works now (prototype)
+All products, customers and orders are made up. Payments use **test mode only**, so no real money moves.
 
-- A chat screen built with Streamlit
-- Answers about returns, refunds and shipping using Google Gemini
-- The model is told to answer only from the documents in `docs/` and to name the file
+## What it can do
 
-## Planned
+- **Chat:** answers with sources, shows each step it took, and says "I don't know" when the documents don't have the answer
+- **Shop:** product filters, a cart and mock orders
+- **Your order:** order progress, test payment and refund requests
+- **Team:** a password-protected page to approve or reject refunds
 
-- Embeddings and vector search with ChromaDB (RAG)
-- Agents orchestrated with LangGraph, with order and refund tools
-- Payments and refunds in Razorpay test mode, with human approval for refunds
-- Guardrails and an evaluation set
+## How it works
+
+```mermaid
+flowchart TD
+    U[Customer message] --> G{Safety checks}
+    G -->|blocked| B[Fixed reply]
+    G --> R[Router]
+    R -->|policy| P[Researcher] --> C[(ChromaDB)]
+    R -->|order| O[Order agent] --> T[Order and payment tools]
+    R -->|refund| F[Refund agent] --> D[Draft refund]
+    R -->|other| H[Fixed reply]
+    T --> S[(SQLite)]
+    T --> Z[Razorpay test mode]
+    D --> A{A person approves?}
+    A -->|yes| X[Send refund] --> Z
+    A -->|no| N[Rejected]
+```
+
+| Concept | Where |
+|---|---|
+| Embeddings | `knowledge.py` splits the documents and embeds each chunk |
+| Vector database | `search.py` stores the chunks in ChromaDB and finds the closest ones |
+| RAG | `assistant.py` answers only from the chunks that were found |
+| Agent orchestration and memory | `graph.py` routes messages with LangGraph and remembers the conversation |
+| Tool calling | `agent.py` runs the tools in `tools.py` that the model asks for |
+| Human in the loop | `approval.py` pauses each refund until a person decides |
+| Guardrails | `guardrails.py` checks every message before the model sees it |
+| Evaluation | `evaluate.py` scores the assistant on 25 questions |
+
+**Built with:** Python 3.11, Gemini API, ChromaDB, LangChain text splitters, LangGraph, SQLite, Razorpay, Streamlit, pytest and GitHub Actions.
+
+## Safety rules
+
+- Only `rzp_test_` keys are accepted. The app stops if it finds a live key.
+- Amounts always come from the database, never from the model or the customer.
+- The model can ask for a refund, but it has no tool that sends one.
+- The database allows one refund per order, and retries cannot refund twice.
+- Order details need the order ID and the matching email.
+- Card numbers and attempts to change the assistant's rules are stopped before they reach the model.
 
 ## Run it
 
-You need Python 3.11 and a free Gemini API key from Google AI Studio.
+You need Python 3.11 and a free Gemini API key from Google AI Studio. For payments, you also need free Razorpay **test** keys.
 
 ```powershell
 py -3.11 -m venv .venv
@@ -26,15 +62,51 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Put your key in `.env`, then start the app:
+Fill in `.env`, then start the app:
 
 ```powershell
 streamlit run app.py
 ```
 
-## Run the tests
+| Setting | Needed for |
+|---|---|
+| `GEMINI_API_KEY` | Chat |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Test payments and their refunds |
+| `TEAM_PASSWORD` | The Team page |
+| `GEMINI_MODEL` | Optional. Default: `gemini-flash-latest` |
+| `MAX_DISTANCE` | Optional. How close a document must be to count. Default: `0.5` |
+
+Pages that miss a setting explain what to add. The rest of the app keeps working.
+
+## Test it
 
 ```powershell
 pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+The tests use stand-ins for Gemini and Razorpay, so they need no keys. They also run on every pull request.
+
+## Evaluation
+
+```powershell
+python evaluate.py
+```
+
+This asks the real assistant 25 questions and checks the route, the source, the tools used and the answer. It takes several minutes because it pauses to stay within the free quota.
+
+**Score: not measured yet.** `MAX_DISTANCE` is also a starting value. The script prints the distances needed to tune it.
+
+## Put it online
+
+1. Sign in to [Streamlit Community Cloud](https://share.streamlit.io) with GitHub and create an app from this repository, with `app.py` as the main file and Python 3.11.
+2. In the app's **Secrets** box, paste the lines from `.streamlit/secrets.toml.example` and fill them in.
+
+Free hosting can clear local files. The app then rebuilds its database and search index, so new demo orders disappear.
+
+## Limits
+
+- Conversations are kept in memory and end when the app restarts.
+- Payment status updates when the customer presses **I have paid**. There are no webhooks.
+- Shop orders stay "Confirmed" because there is no real delivery.
+- The Team page has one shared password. A real store would need separate accounts.
