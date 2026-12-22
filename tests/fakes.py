@@ -50,3 +50,47 @@ def tool_call(name, **arguments):
     call = types.FunctionCall(id=f"call-{name}", name=name, args=arguments)
     content = types.Content(role="model", parts=[types.Part(function_call=call)])
     return types.GenerateContentResponse(candidates=[types.Candidate(content=content)])
+
+
+class FakeRazorpay:
+    """Behaves like the parts of Razorpay test mode that the app uses."""
+
+    def __init__(self):
+        self.payment_link = self
+        self.payment = self
+        self.refunds = {}
+        self.refund_error = None
+        self.links = {}
+
+    def create(self, data, **options):
+        link_id = f"plink_{len(self.links) + 1}"
+        self.links[link_id] = {
+            **data,
+            "id": link_id,
+            "short_url": f"https://rzp.io/i/{link_id}",
+            "status": "created",
+            "amount_paid": 0,
+            "payments": None,
+        }
+        return self.links[link_id]
+
+    def fetch(self, link_id, **options):
+        return self.links[link_id]
+
+    def pay(self, link_id, amount=None):
+        """Pretend that the customer paid the link."""
+        link = self.links[link_id]
+        paid = link["amount"] if amount is None else amount
+        payment = {"payment_id": f"pay_{link_id}", "amount": paid, "status": "captured"}
+        link.update(status="paid", amount_paid=paid, payments=[payment])
+
+    def refund(self, payment_id, data, headers, **options):
+        """Like Razorpay, return the first refund again when the key is repeated."""
+        key = headers["X-Refund-Idempotency"]
+        refund_id = f"rfnd_{len(self.refunds) + 1}"
+        found = self.refunds.setdefault(
+            key, {**data, "id": refund_id, "payment_id": payment_id, "status": "pending"}
+        )
+        if self.refund_error:
+            raise self.refund_error
+        return found

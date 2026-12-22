@@ -1,0 +1,133 @@
+"""Refund rules and refund requests. The model can only ask for a refund."""
+
+import sqlite3
+import uuid
+from datetime import date, datetime, timezone
+
+from razorpay.errors import BadRequestError
+
+from errors import StoreError
+from payments import TIMEOUT
+
+RETURN_DAYS = 7
+
+
+def refund_problem(order, today):
+    """Return the reason an order cannot be refunded, or None if it can."""
+    if order["status"] == "awaiting_payment":
+        return "This order has not been paid, so there is nothing to refund."
+    if order["status"] == "refunded":
+        return "This order has already been refunded."
+    if order["status"] != "delivered":
+        return None  # Paid but not delivered yet: it can still be cancelled.
+    if (today - date.fromisoformat(order["delivered_on"])).days > RETURN_DAYS:
+        return f"The {RETURN_DAYS} day return period has ended."
+    blocked = [item["name"] for item in order["items"] if not item["returnable"]]
+    if blocked:
+        return f"This cannot be returned: {', '.join(blocked)}."
+    return None
+
+
+class Refunds:
+    def __init__(self, store, client=None, today=date.today):
+        self.store = store
+        self.client = client
+        self.today = today
+        with store.connect() as db:
+            # The app stopped in the middle of sending, so the result is not known.
+            db.execute("UPDATE refunds SET status = 'unknown' WHERE status = 'processing'")
+
+    def draft(self, order, reason):
+        """Save a refund request. Nothing is sent until a person approves it."""
+        problem = refund_problem(order, self.today())
+        if problem:
+            raise StoreError(problem)
+        refund_id = uuid.uuid4().hex
+        try:
+            with self.store.connect() as db:
+                db.execute(
+                    "INSERT INTO refunds "
+                    "(id, order_number, amount, reason, status, created_at) "
+                    "VALUES (?, ?, ?, ?, 'waiting', ?)",
+                    (refund_id, order["number"], order["total"], reason[:300], now()),
+                )
+        except sqlite3.IntegrityError:
+            raise StoreError("A refund was already requested for this order.") from None
+        return self.get(refund_id)
+
+    def reject(self, refund_id):
+        """Close a request. A refund that may have been sent cannot be rejected."""
+        self._change(refund_id, ("waiting", "failed"), "rejected")
+
+    def send(self, refund_id):
+        """Refund an approved request."""
+        if not self._change(refund_id, ("waiting", "failed", "unknown"), "processing"):
+            return  # Someone else already handled it.
+        refund = self.get(refund_id)
+        order = self.store.order(refund["order_number"])
+        if order["demo_payment"]:
+            note = "Made-up demo payment, so nothing was sent to Razorpay."
+            return self._refunded(refund, None, note)
+        if self.client is None:
+            return self._finish(refund_id, "failed", "Razorpay test keys are missing.")
+        try:
+            result = self.client.payment.refund(
+                order["payment_id"],
+                {"amount": refund["amount"]},
+                # The same key on every try, so Razorpay refunds only once.
+                headers={"X-Refund-Idempotency": refund_id},
+                timeout=TIMEOUT,
+            )
+        except BadRequestError as error:
+            return self._finish(refund_id, "failed", f"Razorpay refused: {error}")
+        except Exception:
+            # The refund may or may not have gone through, so never assume either.
+            note = "No clear answer from Razorpay. Try again to find out."
+            return self._finish(refund_id, "unknown", note)
+        if result.get("status") == "failed":
+            return self._finish(refund_id, "failed", "Razorpay could not refund this.")
+        self._refunded(refund, result["id"], "Sent through Razorpay test mode.")
+
+    def _refunded(self, refund, razorpay_refund_id, note):
+        with self.store.connect() as db:
+            db.execute(
+                "UPDATE orders SET status = 'refunded' WHERE number = ?",
+                (refund["order_number"],),
+            )
+            db.execute(
+                "UPDATE refunds SET status = 'refunded', note = ?, "
+                "razorpay_refund_id = ? WHERE id = ?",
+                (note, razorpay_refund_id, refund["id"]),
+            )
+
+    def _change(self, refund_id, allowed, status):
+        """Move a request to a new status, only from one of the allowed ones."""
+        marks = ", ".join("?" for _ in allowed)
+        with self.store.connect() as db:
+            changed = db.execute(
+                f"UPDATE refunds SET status = ?, decided_at = ? "
+                f"WHERE id = ? AND status IN ({marks})",
+                (status, now(), refund_id, *allowed),
+            )
+            return changed.rowcount == 1
+
+    def _finish(self, refund_id, status, note):
+        with self.store.connect() as db:
+            db.execute(
+                "UPDATE refunds SET status = ?, note = ? WHERE id = ?",
+                (status, note, refund_id),
+            )
+
+    def get(self, refund_id):
+        with self.store.connect() as db:
+            row = db.execute("SELECT * FROM refunds WHERE id = ?", (refund_id,)).fetchone()
+        return dict(row) if row else None
+
+    def all(self):
+        with self.store.connect() as db:
+            rows = db.execute("SELECT * FROM refunds ORDER BY created_at DESC")
+            return [dict(row) for row in rows]
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")

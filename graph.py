@@ -15,7 +15,8 @@ HISTORY_LIMIT = 10
 ROUTER_INSTRUCTIONS = """You sort messages for an online store's support assistant.
 Read the conversation and classify the customer's last message:
 - policy: a question about store rules, shipping, payments, returns or support
-- order: the customer wants to see or check one of their orders
+- order: the customer wants to see, check or pay for one of their orders
+- refund: the customer wants to return or cancel an order or get money back
 - other: anything that is not about this store
 
 If the message continues the previous topic, for example it only gives an email
@@ -29,7 +30,15 @@ Use the tools to help with the customer's own order.
 Every order tool needs both the order ID and the email address used for the order.
 If one is missing, ask for it. Never guess either of them.
 If a tool returns an error, explain it plainly.
-Only state facts that a tool returned. Keep replies short and friendly.
+Only state facts that a tool returned, and copy payment links exactly. Keep replies short and friendly.
+"""
+
+REFUND_INSTRUCTIONS = """You are the refund agent for an online store.
+You need the order ID, the email address used for the order and a short reason.
+If one is missing, ask for it. Never guess any of them.
+Once you have all three, use draft_refund. It checks the store's rules for you.
+You cannot approve or send a refund. A team member decides, so never promise one.
+If a tool returns an error, explain it plainly. Keep replies short and kind.
 """
 
 HELP_REPLY = (
@@ -58,7 +67,7 @@ def as_contents(messages):
 
 
 class SupportGraph:
-    routes = ("policy", "order", "other")
+    routes = ("policy", "order", "refund", "other")
 
     def __init__(self, client, model, index, tools):
         self.client = client
@@ -88,6 +97,7 @@ class SupportGraph:
         builder.add_node("router", self.router)
         builder.add_node("policy", self.researcher)
         builder.add_node("order", self.order_agent)
+        builder.add_node("refund", self.refund_agent)
         builder.add_node("other", self.off_topic)
         builder.add_edge(START, "router")
         builder.add_conditional_edges(
@@ -140,6 +150,9 @@ class SupportGraph:
 
     def order_agent(self, state):
         return self._specialist(state, ORDER_INSTRUCTIONS, self.tools.order_tools())
+
+    def refund_agent(self, state):
+        return self._specialist(state, REFUND_INSTRUCTIONS, self.tools.refund_tools())
 
     def _specialist(self, state, instructions, tools):
         text, used = run_agent(

@@ -2,7 +2,7 @@
 
 from google.genai import types
 
-from tools import ToolError
+from errors import StoreError
 
 MAX_STEPS = 5
 OUT_OF_STEPS = "Sorry, I could not finish that. Please try asking in a simpler way."
@@ -64,5 +64,5 @@ def run_tool(tool, arguments):
         return {"error": f"This tool needs exactly: {', '.join(allowed)}."}
     try:
         return tool.run(**arguments)
-    except ToolError as error:
+    except StoreError as error:
         return {"error": str(error)}

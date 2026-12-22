@@ -1,9 +1,12 @@
 import json
 
 import pytest
+from conftest import TODAY
 from fakes import FakeGemini, tool_call
 
+from approval import ApprovalGraph
 from graph import HELP_REPLY, SupportGraph
+from refunds import Refunds
 from search import Passage
 from tools import StoreTools
 
@@ -26,7 +29,8 @@ def make_graph(store):
     def make(*replies):
         client = FakeGemini(*replies)
         index = FakeIndex()
-        tools = StoreTools(store, index)
+        refunds = Refunds(store, today=lambda: TODAY)
+        tools = StoreTools(store, index, None, refunds, ApprovalGraph(refunds))
         return SupportGraph(client, "test-model", index, tools), client
 
     return make
@@ -82,3 +86,22 @@ def test_the_order_agent_remembers_the_order_id(make_graph):
     assert reply["text"] == "It was delivered."
     assert reply["steps"] == ["Router chose: order", "Looked up the order"]
     assert "ORD-1001" in str(client.calls[3]["contents"][0])
+
+
+def test_the_refund_agent_can_only_draft(make_graph, store):
+    graph, client = make_graph(
+        route("refund"),
+        tool_call(
+            "draft_refund",
+            order_id="ORD-1001",
+            email="aarav@example.com",
+            reason="Too big",
+        ),
+        "A team member will check it.",
+    )
+    reply = graph.ask("Refund ORD-1001, aarav@example.com, too big", "chat-1")
+    assert reply["steps"][-1] == "Asked the team to approve a refund"
+    assert Refunds(store).all()[0]["status"] == "waiting"
+    assert store.order(1001)["status"] == "delivered"
+    offered = client.calls[1]["config"].tools[0].function_declarations
+    assert [tool.name for tool in offered] == ["search_docs", "get_order", "draft_refund"]

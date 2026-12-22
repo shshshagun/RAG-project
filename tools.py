@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Callable
 
+from errors import StoreError
+
 NOT_FOUND = "No order matches that order ID and email address."
 
 ORDER_FIELDS = {
@@ -13,10 +15,6 @@ ORDER_FIELDS = {
     },
     "required": ["order_id", "email"],
 }
-
-
-class ToolError(Exception):
-    """A problem the agent can safely explain to the customer."""
 
 
 @dataclass(frozen=True)
@@ -33,15 +31,18 @@ def rupees(paise):
 
 
 class StoreTools:
-    def __init__(self, store, index):
+    def __init__(self, store, index, payments, refunds, approvals):
         self.store = store
         self.index = index
+        self.payments = payments
+        self.refunds = refunds
+        self.approvals = approvals
 
     def find_order(self, order_id, email):
         order = self.store.order_for_customer(order_id, email)
         if order is None:
             # The same message for both cases, so nobody can guess valid order IDs.
-            raise ToolError(NOT_FOUND)
+            raise StoreError(NOT_FOUND)
         return order
 
     def search_docs(self, question):
@@ -64,8 +65,67 @@ class StoreTools:
             "total": rupees(order["total"]),
         }
 
+    def create_payment_link(self, order_id, email):
+        order = self.find_order(order_id, email)
+        return {
+            "payment_link": self.payments.payment_link(order),
+            "amount": rupees(order["total"]),
+        }
+
+    def check_payment(self, order_id, email):
+        order = self.payments.check(self.find_order(order_id, email))
+        return {
+            "paid": order["status"] != "awaiting_payment",
+            "status": order["status"].replace("_", " "),
+        }
+
     def order_tools(self):
-        return [self._search_docs_tool(), self._get_order_tool()]
+        return [
+            self._search_docs_tool(),
+            self._get_order_tool(),
+            Tool(
+                "create_payment_link",
+                "Created a payment link",
+                "Get the Razorpay test payment link for an unpaid order.",
+                ORDER_FIELDS,
+                self.create_payment_link,
+            ),
+            Tool(
+                "check_payment",
+                "Checked the payment",
+                "Check with Razorpay whether an order has been paid.",
+                ORDER_FIELDS,
+                self.check_payment,
+            ),
+        ]
+
+    def draft_refund(self, order_id, email, reason):
+        refund = self.refunds.draft(self.find_order(order_id, email), reason)
+        self.approvals.start(refund["id"])
+        return {
+            "result": "Refund request saved. A team member must approve it first.",
+            "amount": rupees(refund["amount"]),
+        }
+
+    def refund_tools(self):
+        return [
+            self._search_docs_tool(),
+            self._get_order_tool(),
+            Tool(
+                "draft_refund",
+                "Asked the team to approve a refund",
+                "Check the refund rules and ask a team member to approve a refund.",
+                {
+                    "type": "object",
+                    "properties": {
+                        **ORDER_FIELDS["properties"],
+                        "reason": {"type": "string", "description": "Customer's reason"},
+                    },
+                    "required": ["order_id", "email", "reason"],
+                },
+                self.draft_refund,
+            ),
+        ]
 
     def _search_docs_tool(self):
         return Tool(

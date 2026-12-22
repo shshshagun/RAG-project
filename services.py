@@ -6,9 +6,12 @@ import chromadb
 import streamlit as st
 from google import genai
 
+from approval import ApprovalGraph
 from database import Store
 from graph import SupportGraph
 from knowledge import GeminiEmbedder
+from payments import Payments, make_client
+from refunds import Refunds
 from search import DocumentIndex
 from tools import StoreTools
 
@@ -29,6 +32,26 @@ def store():
     return Store(os.getenv("STORE_DB") or "store.db")
 
 
+@st.cache_resource(show_spinner=False)
+def razorpay_client():
+    return make_client(os.getenv("RAZORPAY_KEY_ID"), os.getenv("RAZORPAY_KEY_SECRET"))
+
+
+@st.cache_resource(show_spinner=False)
+def payments():
+    return Payments(store(), razorpay_client())
+
+
+@st.cache_resource(show_spinner=False)
+def refunds():
+    return Refunds(store(), razorpay_client())
+
+
+@st.cache_resource(show_spinner=False)
+def approvals():
+    return ApprovalGraph(refunds())
+
+
 @st.cache_resource(show_spinner="Reading the store documents...")
 def document_index():
     return DocumentIndex(
@@ -42,5 +65,5 @@ def support_graph():
         gemini_client(),
         gemini_model(),
         document_index(),
-        StoreTools(store(), document_index()),
+        StoreTools(store(), document_index(), payments(), refunds(), approvals()),
     )
