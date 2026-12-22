@@ -105,3 +105,20 @@ def test_the_refund_agent_can_only_draft(make_graph, store):
     assert store.order(1001)["status"] == "delivered"
     offered = client.calls[1]["config"].tools[0].function_declarations
     assert [tool.name for tool in offered] == ["search_docs", "get_order", "draft_refund"]
+
+
+def test_each_step_is_reported_once(make_graph):
+    graph, _ = make_graph(route("policy"), "7 days [1].", route("other"))
+    for message in ("return window?", "write a poem"):
+        seen = []
+        reply = graph.ask(message, "chat-1", seen.append)
+        assert seen == reply["steps"]
+
+
+def test_blocked_messages_never_reach_the_model(make_graph):
+    graph, client = make_graph(route("other"))
+    reply = graph.ask("My card is 4111 1111 1111 1111", "chat-1")
+    assert "card number" in reply["text"]
+    assert client.calls == []
+    graph.ask("hello", "chat-1")
+    assert "4111" not in str(client.calls)

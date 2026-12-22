@@ -123,6 +123,15 @@ class Refunds:
             row = db.execute("SELECT * FROM refunds WHERE id = ?", (refund_id,)).fetchone()
         return dict(row) if row else None
 
+    def for_order(self, number):
+        """Return the newest refund request for an order, or None."""
+        with self.store.connect() as db:
+            row = db.execute(
+                "SELECT * FROM refunds WHERE order_number = ? ORDER BY rowid DESC",
+                (number,),
+            ).fetchone()
+        return dict(row) if row else None
+
     def all(self):
         with self.store.connect() as db:
             rows = db.execute("SELECT * FROM refunds ORDER BY created_at DESC")
