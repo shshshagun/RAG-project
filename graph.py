@@ -16,7 +16,9 @@ HISTORY_LIMIT = 10
 ROUTER_INSTRUCTIONS = """You sort messages for an online store's support assistant.
 Read the conversation and classify the customer's last message:
 - policy: a question about store rules, shipping, payments, returns or support
-- order: the customer wants to see, check or pay for one of their orders
+- order: the customer wants to see, check or pay for an order they already placed
+- shop: finding, choosing or comparing products, the cart, buying something new, or
+  ordering the same items again
 - refund: the customer wants to return or cancel an order or get money back
 - other: anything that is not about this store
 
@@ -34,6 +36,17 @@ If a tool returns an error, explain it plainly.
 Only state facts that a tool returned, and copy payment links exactly. Keep replies short and friendly.
 """
 
+SHOP_INSTRUCTIONS = """You are the shop agent for an online store.
+Help the customer find, compare and choose products, and fill the cart.
+Use list_products to find product IDs and prices. Only state facts that a tool returned.
+Change the cart only when the customer asks for it. To set a new quantity, remove the
+product and then add the right number. To repeat an old order, use reorder.
+If you have no cart tools, the customer is not signed in. Ask them to sign in first.
+You cannot place an order. The customer does that with the Place order button, which
+appears below your reply. Never say that an order was placed.
+If a tool returns an error, explain it plainly. Keep replies short and friendly.
+"""
+
 REFUND_INSTRUCTIONS = """You are the refund agent for an online store.
 The customer is signed in, and the tools only see that customer's orders.
 You need the order ID and a short reason. If the order ID is missing, use list_orders to
@@ -45,7 +58,7 @@ If a tool returns an error, explain it plainly. Keep replies short and kind.
 """
 
 HELP_REPLY = (
-    "I can help with this store only: policies, orders, payments and refunds. "
+    "I can help with this store only: policies, products, orders, payments and refunds. "
     "What would you like to know?"
 )
 
@@ -55,6 +68,7 @@ SIGN_IN_REPLY = "Please sign in first, so I can find your orders."
 class ChatState(TypedDict, total=False):
     messages: Annotated[list, operator.add]  # Remembered for the whole conversation
     email: str | None  # The signed-in customer. Set by the app, not by the model.
+    cart: dict  # A copy of the visitor's cart: {product ID: quantity}
     route: str
     question: str
     sources: list
@@ -76,7 +90,7 @@ def as_contents(messages):
 
 
 class SupportGraph:
-    routes = ("policy", "order", "refund", "other")
+    routes = ("policy", "shop", "order", "refund", "other")
 
     def __init__(self, client, model, index, tools):
         self.client = client
@@ -85,10 +99,11 @@ class SupportGraph:
         self.tools = tools
         self.graph = self._build()
 
-    def ask(self, text, conversation_id, email=None, on_step=None):
-        """Send one message and return the reply with its sources and steps.
+    def ask(self, text, conversation_id, email=None, cart=None, on_step=None):
+        """Send one message and return the reply with its sources, steps and cart.
 
         email is the signed-in customer's address, or None.
+        cart is not changed. The reply holds the new cart, and the app saves it.
         on_step is called with each finished step, so the screen can show progress.
         """
         thread = {"configurable": {"thread_id": conversation_id}}
@@ -103,6 +118,7 @@ class SupportGraph:
             {
                 "messages": [{"role": "user", "text": text}],
                 "email": email,
+                "cart": dict(cart or {}),
                 "sources": [],
                 "steps": [],
             },
@@ -117,12 +133,15 @@ class SupportGraph:
             "text": state["messages"][-1]["text"],
             "sources": state["sources"],
             "steps": state["steps"],
+            "cart": state["cart"],
+            "show_cart": state["route"] == "shop" and bool(state["cart"]),
         }
 
     def _build(self):
         builder = StateGraph(ChatState)
         builder.add_node("router", self.router)
         builder.add_node("policy", self.researcher)
+        builder.add_node("shop", self.shop_agent)
         builder.add_node("order", self.order_agent)
         builder.add_node("refund", self.refund_agent)
         builder.add_node("other", self.off_topic)
@@ -175,6 +194,11 @@ class SupportGraph:
             "steps": state["steps"] + ["Researcher searched the store documents"],
         }
 
+    def shop_agent(self, state):
+        cart = dict(state["cart"])
+        tools = self.tools.shop_tools(state["email"], cart)
+        return {**self._run(state, SHOP_INSTRUCTIONS, tools), "cart": cart}
+
     def order_agent(self, state):
         return self._specialist(state, ORDER_INSTRUCTIONS, self.tools.order_tools)
 
@@ -184,12 +208,11 @@ class SupportGraph:
     def _specialist(self, state, instructions, tools_for):
         if not state["email"]:
             return {"messages": [{"role": "assistant", "text": SIGN_IN_REPLY}]}
+        return self._run(state, instructions, tools_for(state["email"]))
+
+    def _run(self, state, instructions, tools):
         text, used = run_agent(
-            self.client,
-            self.model,
-            instructions,
-            as_contents(state["messages"]),
-            tools_for(state["email"]),
+            self.client, self.model, instructions, as_contents(state["messages"]), tools
         )
         return {
             "messages": [{"role": "assistant", "text": text}],

@@ -11,7 +11,7 @@ APP = str(Path(__file__).parent.parent / "app.py")
 
 
 class FakeGraph:
-    def ask(self, text, conversation_id, email=None, on_step=None):
+    def ask(self, text, conversation_id, email=None, cart=None, on_step=None):
         source = {"number": 1, "file": "returns.md", "section": "Return window", "text": ""}
         return {"text": f"Reply to: {text}", "sources": [source], "steps": ["Searched"]}
 
@@ -81,6 +81,30 @@ def test_a_suggestion_is_asked_once(chat):
     assert [m["role"] for m in chat.session_state["messages"]] == ["user", "assistant"]
     chat.run()
     assert len(chat.session_state["messages"]) == 2
+
+
+def test_an_order_can_be_placed_and_paid_in_the_chat(chat, monkeypatch):
+    class ShopGraph:
+        def ask(self, text, conversation_id, email, cart, on_step):
+            reply = {"text": "Added.", "sources": [], "steps": [], "show_cart": True}
+            return {**reply, "cart": {5: 2}}
+
+    razorpay = FakeRazorpay()
+    monkeypatch.setattr("services.razorpay_client", lambda: razorpay)
+    monkeypatch.setattr("services.support_graph", ShopGraph)
+    chat.session_state["demo_customer"] = "aarav@example.com"
+    chat.chat_input[0].set_value("Add two T-shirts").run()
+    assert chat.session_state["cart"] == {5: 2}
+    assert services.store().order(1031) is None
+    chat.button(key="chat_place_order").click().run()
+    assert not chat.exception
+    assert not chat.session_state["cart"]
+    assert "chat_place_order" not in [button.key for button in chat.button]
+    assert chat.link_button[0].value == "Pay Rs 798"
+    razorpay.pay("plink_1")
+    chat.button(key="refresh_ORD-1031").click().run()
+    assert services.store().order(1031)["status"] == "confirmed"
+    assert not chat.link_button
 
 
 def test_a_demo_order_can_be_picked_and_the_chat_restarted(chat):

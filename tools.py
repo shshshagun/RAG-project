@@ -6,6 +6,7 @@ The email always comes from the sign-in, never from the model or the message.
 from dataclasses import dataclass
 from typing import Callable
 
+from cart import MAX_PER_PRODUCT, cart_total, change
 from errors import StoreError
 
 NOT_FOUND = "No order with that ID belongs to this account."
@@ -19,6 +20,9 @@ ORDER_FIELDS = {
 }
 
 
+PRODUCT_ID = {"type": "integer", "description": "The ID from list_products"}
+
+
 @dataclass(frozen=True)
 class Tool:
     name: str
@@ -30,6 +34,17 @@ class Tool:
 
 def rupees(paise):
     return f"Rs {paise / 100:,.2f}".removesuffix(".00")
+
+
+def product_facts(product):
+    return {
+        "product_id": product["id"],
+        "name": product["name"],
+        "category": product["category"],
+        "price": rupees(product["price"]),
+        "description": product["description"],
+        "can_be_returned": bool(product["returnable"]),
+    }
 
 
 class StoreTools:
@@ -92,6 +107,116 @@ class StoreTools:
             "paid": order["status"] != "awaiting_payment",
             "status": order["status"].replace("_", " "),
         }
+
+    def list_products(self):
+        return {"products": [product_facts(product) for product in self.store.products()]}
+
+    def compare_products(self, product_ids):
+        return {"products": [product_facts(self.find_product(item)) for item in product_ids[:3]]}
+
+    def find_product(self, product_id):
+        for product in self.store.products():
+            if product["id"] == product_id:
+                return product
+        raise StoreError("There is no product with that ID.")
+
+    def show_cart(self, cart):
+        products = self.store.products()
+        names = {product["id"]: product["name"] for product in products}
+        items_total, shipping = cart_total(cart, products)
+        return {
+            "items": [
+                {"product_id": item, "name": names[item], "quantity": count}
+                for item, count in cart.items()
+            ],
+            "total": rupees(items_total + shipping) if cart else rupees(0),
+        }
+
+    def add_to_cart(self, cart, product_id, quantity):
+        product = self.find_product(product_id)
+        if quantity not in range(1, MAX_PER_PRODUCT + 1):
+            raise StoreError(f"Choose a quantity from 1 to {MAX_PER_PRODUCT}.")
+        if cart.get(product["id"], 0) + quantity > MAX_PER_PRODUCT:
+            raise StoreError(f"The cart can hold {MAX_PER_PRODUCT} of each product.")
+        change(cart, product["id"], int(quantity))
+        return self.show_cart(cart)
+
+    def remove_from_cart(self, cart, product_id):
+        cart.pop(product_id, None)
+        return self.show_cart(cart)
+
+    def reorder(self, cart, order_id, email):
+        """Put the items of an old order in the cart, at today's prices."""
+        order = self.find_order(order_id, email)
+        ids = {product["name"]: product["id"] for product in self.store.products()}
+        for item in order["items"]:
+            change(cart, ids[item["name"]], item["quantity"])
+        return self.show_cart(cart)
+
+    def shop_tools(self, email, cart):
+        """Only the signed-in customer gets the cart tools. None of them places an order."""
+        browse = [
+            Tool(
+                "list_products",
+                "Looked at the products",
+                "List every product with its ID, price, description and category.",
+                {"type": "object", "properties": {}, "required": []},
+                self.list_products,
+            ),
+            Tool(
+                "compare_products",
+                "Compared the products",
+                "Get the facts about 2 or 3 products to compare them.",
+                {
+                    "type": "object",
+                    "properties": {"product_ids": {"type": "array", "items": PRODUCT_ID}},
+                    "required": ["product_ids"],
+                },
+                self.compare_products,
+            ),
+        ]
+        if not email:
+            return browse
+        return [
+            *browse,
+            *self._shared_tools(email),
+            Tool(
+                "show_cart",
+                "Looked at your cart",
+                "Get the items and the total of the customer's cart.",
+                {"type": "object", "properties": {}, "required": []},
+                lambda: self.show_cart(cart),
+            ),
+            Tool(
+                "add_to_cart",
+                "Added to your cart",
+                "Add more of a product to the cart. This does not place an order.",
+                {
+                    "type": "object",
+                    "properties": {"product_id": PRODUCT_ID, "quantity": {"type": "integer"}},
+                    "required": ["product_id", "quantity"],
+                },
+                lambda product_id, quantity: self.add_to_cart(cart, product_id, quantity),
+            ),
+            Tool(
+                "remove_from_cart",
+                "Removed from your cart",
+                "Take a product out of the cart completely.",
+                {
+                    "type": "object",
+                    "properties": {"product_id": PRODUCT_ID},
+                    "required": ["product_id"],
+                },
+                lambda product_id: self.remove_from_cart(cart, product_id),
+            ),
+            Tool(
+                "reorder",
+                "Added a past order to your cart",
+                "Add the items of one of the customer's old orders to the cart.",
+                ORDER_FIELDS,
+                lambda order_id: self.reorder(cart, order_id, email),
+            ),
+        ]
 
     def order_tools(self, email):
         return [

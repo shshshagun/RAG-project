@@ -2,6 +2,10 @@
 
 import streamlit as st
 
+import services
+from errors import StoreError
+from tools import rupees
+
 ORDER_STATUS = {
     "awaiting_payment": ("Awaiting payment", ":material/schedule:", "orange"),
     "confirmed": ("Confirmed", ":material/check_circle:", "blue"),
@@ -23,3 +27,35 @@ REFUND_STATUS = {
 def status_badge(statuses, status):
     label, icon, color = statuses[status]
     st.badge(label, icon=icon, color=color)
+
+
+def show_payment(order, key):
+    """Show the Pay button for an unpaid order. key keeps two of them apart on a page."""
+    payments = services.payments()
+    if payments.client is None:
+        st.caption("Payments are switched off because no Razorpay test keys are set.")
+        return
+    try:
+        with st.spinner("Getting your payment link..."):
+            url = payments.payment_link(order)
+    except StoreError as error:
+        st.error(str(error))
+        st.button("Try again", icon=":material/refresh:", key=f"retry_{key}")
+        return
+    with st.container(horizontal=True):
+        st.link_button(
+            f"Pay {rupees(order['total'])}",
+            url,
+            type="primary",
+            icon=":material/credit_card:",
+        )
+        if st.button("I have paid", icon=":material/refresh:", key=f"refresh_{key}"):
+            try:
+                paid = payments.check(order)["status"] != "awaiting_payment"
+            except StoreError as error:
+                st.error(str(error))
+                return
+            if paid:
+                st.rerun()
+            st.toast("Razorpay has not confirmed the payment yet.", icon=":material/schedule:")
+    st.caption("Test mode: no real money is taken.")

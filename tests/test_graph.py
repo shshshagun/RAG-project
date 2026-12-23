@@ -128,6 +128,27 @@ def test_an_email_in_the_message_does_not_open_another_customers_order(make_grap
     assert "headphones" not in str(client.calls)
 
 
+def test_the_shop_agent_returns_a_new_cart(make_graph):
+    graph, _ = make_graph(
+        route("shop"), tool_call("add_to_cart", product_id=5, quantity=2), "Added."
+    )
+    cart = {1: 1}
+    reply = graph.ask("Add two T-shirts", "chat-1", "aarav@example.com", cart)
+    assert reply["cart"] == {1: 1, 5: 2}
+    assert cart == {1: 1}
+    assert reply["show_cart"]
+    assert reply["steps"][-1] == "Added to your cart"
+
+
+def test_visitors_cannot_fill_a_cart(make_graph):
+    graph, _ = make_graph(
+        route("shop"), tool_call("add_to_cart", product_id=5, quantity=2), "Please sign in."
+    )
+    reply = graph.ask("Add two T-shirts", "chat-1")
+    assert reply["cart"] == {}
+    assert not reply["show_cart"]
+
+
 def test_each_step_is_reported_once(make_graph):
     graph, _ = make_graph(route("policy"), "7 days [1].", route("other"))
     for message in ("return window?", "write a poem"):

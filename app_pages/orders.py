@@ -7,7 +7,7 @@ from customer import DEMO_CUSTOMERS, current_customer, sign_in_as_demo, sign_in_
 from errors import StoreError
 from refunds import refund_problem
 from tools import rupees
-from ui import ORDER_STATUS, REFUND_STATUS, status_badge
+from ui import ORDER_STATUS, REFUND_STATUS, show_payment, status_badge
 
 STAGES = ["awaiting_payment", "confirmed", "shipped", "delivered"]
 
@@ -51,37 +51,6 @@ def show_progress(order):
             st.markdown(f":{color}[:material/{icon}: {label}]")
 
 
-def show_payment(order):
-    payments = services.payments()
-    if payments.client is None:
-        st.caption("Payments are switched off because no Razorpay test keys are set.")
-        return
-    try:
-        with st.spinner("Getting your payment link..."):
-            url = payments.payment_link(order)
-    except StoreError as error:
-        st.error(str(error))
-        st.button("Try again", icon=":material/refresh:", key="retry_payment")
-        return
-    with st.container(horizontal=True):
-        st.link_button(
-            f"Pay {rupees(order['total'])}",
-            url,
-            type="primary",
-            icon=":material/credit_card:",
-        )
-        if st.button("I have paid", icon=":material/refresh:", key="refresh_payment"):
-            try:
-                paid = payments.check(order)["status"] != "awaiting_payment"
-            except StoreError as error:
-                st.error(str(error))
-                return
-            if paid:
-                st.rerun()
-            st.toast("Razorpay has not confirmed the payment yet.", icon=":material/schedule:")
-    st.caption("Test mode: no real money is taken.")
-
-
 def show_refund(order):
     refund = services.refunds().for_order(order["number"])
     if refund:
@@ -122,7 +91,7 @@ def show_order(order):
             dates += f", delivered on {order['delivered_on']}"
         st.caption(dates)
         if order["status"] == "awaiting_payment":
-            show_payment(order)
+            show_payment(order, "payment")
         else:
             show_refund(order)
 
