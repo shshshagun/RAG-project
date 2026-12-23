@@ -1,6 +1,7 @@
 from fakes import FakeGemini
 
-from assistant import UNKNOWN_REPLY, answer
+from assistant import answer
+from replies import UNKNOWN
 from search import Passage
 
 PASSAGES = [
@@ -50,13 +51,13 @@ def test_unrelated_passages_give_unknown_without_calling_the_model():
     far = [Passage("Gift cards", "gift-cards.md", "Limits", 0.9)]
     client = FakeGemini()
     reply = answer("Who won the match?", FakeIndex(far), client, "test-model")
-    assert reply.text == UNKNOWN_REPLY
+    assert reply.text == UNKNOWN["English"]
     assert client.calls == []
 
 
 def test_the_model_can_say_the_answer_is_unknown():
     reply = answer("q", FakeIndex(), FakeGemini("UNKNOWN."), "test-model")
-    assert reply.text == UNKNOWN_REPLY
+    assert reply.text == UNKNOWN["English"]
     assert reply.sources == []
 
 

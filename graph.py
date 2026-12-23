@@ -10,6 +10,7 @@ from langgraph.graph import END, START, StateGraph
 from agent import run_agent
 from assistant import answer
 from guardrails import message_problem
+from replies import HELP, LANGUAGES, SIGN_IN
 
 HISTORY_LIMIT = 10
 
@@ -25,7 +26,12 @@ Read the conversation and classify the customer's last message:
 If the message continues the previous topic, for example it only gives an order
 ID or a reason, keep the previous route: {previous}.
 
-Also rewrite the last message as one question that makes sense on its own.
+Also rewrite the last message as one question that makes sense on its own. Write it in
+English, because the store's documents are in English.
+
+Name the language of the last message: English, Hindi (Hindi words in the Devanagari
+script) or Hinglish (Hindi words in the Latin script). For anything else, or if the
+message is only an ID or a number, use the previous language: {language}.
 """
 
 ORDER_INSTRUCTIONS = """You are the order agent for an online store.
@@ -58,20 +64,13 @@ You cannot approve or send a refund. A team member decides, so never promise one
 If a tool returns an error, explain it plainly. Keep replies short and kind.
 """
 
-HELP_REPLY = (
-    "I can help with this store only: policies, products, orders, payments and refunds. "
-    "What would you like to know?"
-)
-
-SIGN_IN_REPLY = "Please sign in first, so I can find your orders."
-
-
 class ChatState(TypedDict, total=False):
     messages: Annotated[list, operator.add]  # Remembered for the whole conversation
     email: str | None  # The signed-in customer. Set by the app, not by the model.
     cart: dict  # A copy of the visitor's cart: {product ID: quantity}
     route: str
-    question: str
+    question: str  # The last message as one English question
+    language: str
     sources: list
     steps: list
 
@@ -161,7 +160,8 @@ class SupportGraph:
             contents=as_contents(state["messages"]),
             config={
                 "system_instruction": ROUTER_INSTRUCTIONS.format(
-                    previous=state.get("route", "none")
+                    previous=state.get("route", "none"),
+                    language=state.get("language", "English"),
                 ),
                 "response_mime_type": "application/json",
                 "response_json_schema": {
@@ -169,26 +169,31 @@ class SupportGraph:
                     "properties": {
                         "route": {"type": "string", "enum": list(self.routes)},
                         "question": {"type": "string"},
+                        "language": {"type": "string", "enum": list(LANGUAGES)},
                     },
-                    "required": ["route", "question"],
+                    "required": ["route", "question", "language"],
                 },
             },
         )
         try:
             choice = json.loads(response.text)
             route, question = choice["route"], choice["question"]
+            language = choice.get("language")
         except (TypeError, ValueError, KeyError):
-            route, question = "policy", last_message
+            route, question, language = "policy", last_message, None
         if route not in self.routes:
             route = "policy"
         return {
             "route": route,
             "question": question or last_message,
+            "language": language if language in LANGUAGES else "English",
             "steps": [f"Router chose: {route}"],
         }
 
     def researcher(self, state):
-        reply = answer(state["question"], self.index, self.client, self.model)
+        reply = answer(
+            state["question"], self.index, self.client, self.model, state["language"]
+        )
         return {
             "messages": [{"role": "assistant", "text": reply.text}],
             "sources": reply.sources,
@@ -208,10 +213,11 @@ class SupportGraph:
 
     def _specialist(self, state, instructions, tools_for):
         if not state["email"]:
-            return {"messages": [{"role": "assistant", "text": SIGN_IN_REPLY}]}
+            return {"messages": [{"role": "assistant", "text": SIGN_IN[state["language"]]}]}
         return self._run(state, instructions, tools_for(state["email"]))
 
     def _run(self, state, instructions, tools):
+        instructions += f"Reply in {state['language']}.\n"
         text, used = run_agent(
             self.client, self.model, instructions, as_contents(state["messages"]), tools
         )
@@ -221,4 +227,4 @@ class SupportGraph:
         }
 
     def off_topic(self, state):
-        return {"messages": [{"role": "assistant", "text": HELP_REPLY}]}
+        return {"messages": [{"role": "assistant", "text": HELP[state["language"]]}]}

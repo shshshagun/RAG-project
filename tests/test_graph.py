@@ -5,8 +5,9 @@ from conftest import TODAY
 from fakes import FakeGemini, tool_call
 
 from approval import ApprovalGraph
-from graph import HELP_REPLY, HISTORY_LIMIT, SIGN_IN_REPLY, SupportGraph, as_contents
+from graph import HISTORY_LIMIT, SupportGraph, as_contents
 from refunds import Refunds
+from replies import HELP, SIGN_IN, UNKNOWN
 from search import Passage
 from tools import StoreTools
 
@@ -20,8 +21,8 @@ class FakeIndex:
         return [Passage("Return within 7 days.", "returns.md", "Return window", 0.1)]
 
 
-def route(name, question="a clear question"):
-    return json.dumps({"route": name, "question": question})
+def route(name, question="a clear question", language="English"):
+    return json.dumps({"route": name, "question": question, "language": language})
 
 
 @pytest.fixture
@@ -45,9 +46,26 @@ def test_policy_questions_go_to_the_researcher(make_graph):
     assert len(reply["steps"]) == 2
 
 
+def test_a_hindi_question_searches_in_english_and_answers_in_hindi(make_graph):
+    graph, client = make_graph(route("policy", "What is the return window?", "Hindi"), "UNKNOWN")
+    reply = graph.ask("वापसी के लिए कितने दिन हैं?", "chat-1")
+    assert graph.index.questions == ["What is the return window?"]
+    assert "write it in Hindi" in client.calls[1]["config"]["system_instruction"]
+    assert reply["text"] == UNKNOWN["Hindi"]
+
+
+def test_agents_and_fixed_replies_use_the_customers_language(make_graph):
+    graph, client = make_graph(
+        route("order", language="Hinglish"), "Yeh raha.", route("other", language="Hinglish")
+    )
+    graph.ask("mera order kahan hai", "chat-1", "aarav@example.com")
+    assert "Reply in Hinglish" in client.calls[1]["config"].system_instruction
+    assert graph.ask("ek poem likho", "chat-1")["text"] == HELP["Hinglish"]
+
+
 def test_off_topic_messages_get_a_fixed_reply(make_graph):
     graph, client = make_graph(route("other"))
-    assert graph.ask("Write me a poem", "chat-1")["text"] == HELP_REPLY
+    assert graph.ask("Write me a poem", "chat-1")["text"] == HELP["English"]
     assert len(client.calls) == 1
 
 
@@ -116,7 +134,7 @@ def test_the_refund_agent_can_only_draft(make_graph, store):
 def test_order_questions_need_a_sign_in(make_graph, name):
     graph, client = make_graph(route(name))
     reply = graph.ask("ORD-1001, my email is aarav@example.com", "chat-1")
-    assert reply["text"] == SIGN_IN_REPLY
+    assert reply["text"] == SIGN_IN["English"]
     assert len(client.calls) == 1
 
 

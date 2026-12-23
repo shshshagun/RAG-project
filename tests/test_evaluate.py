@@ -1,7 +1,8 @@
 import pytest
 
-from assistant import UNKNOWN_REPLY
+
 from evaluate import check, evaluate
+from replies import UNKNOWN
 
 GOOD = {
     "text": "You have 7 days [1].",
@@ -32,7 +33,7 @@ def test_each_kind_of_mistake_is_found(change, problem):
 
 
 def test_an_honest_unknown_passes():
-    reply = {"text": UNKNOWN_REPLY, "sources": [], "steps": ["Router chose: policy"]}
+    reply = {"text": UNKNOWN["English"], "sources": [], "steps": ["Router chose: policy"]}
     assert check({"ask": "q", "route": "policy", "unknown": True}, reply) == []
 
 
