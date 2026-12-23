@@ -4,6 +4,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 import services
+from customer import show_account
 from errors import StoreError
 
 load_dotenv()
@@ -27,7 +28,7 @@ page = st.navigation(
         ),
         st.Page(
             "app_pages/orders.py",
-            title="Your order",
+            title="Your orders",
             icon=":material/package_2:",
             help="Track an order, pay for it in test mode or ask for a refund.",
         ),
@@ -48,4 +49,5 @@ except StoreError as error:
     st.stop()
 
 services.store().refresh_demo_dates()
+show_account()
 page.run()

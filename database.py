@@ -170,6 +170,16 @@ class Store:
             return found
         return None
 
+    def orders_of(self, email):
+        """Return all orders of one customer, newest first."""
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT number FROM orders JOIN customers ON customers.id = customer_id "
+                "WHERE email = ? ORDER BY number DESC",
+                (email.strip().lower(),),
+            ).fetchall()
+        return [self.order(row["number"]) for row in rows]
+
     def order_for_link(self, link_id):
         """Return the order that a payment link belongs to, or None."""
         with self.connect() as db:

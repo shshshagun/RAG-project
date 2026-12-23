@@ -44,6 +44,17 @@ def test_rupees():
     assert rupees(1234_50) == "Rs 1,234.50"
 
 
+def test_a_customer_sees_only_their_own_orders(tools):
+    orders = tools.list_orders("kabir@example.com")["orders"]
+    assert [order["order_id"] for order in orders] == ["ORD-1023", "ORD-1003"]
+    assert tools.list_orders("nobody@example.com") == {"orders": []}
+
+
+def test_the_model_cannot_choose_the_customer(tools):
+    for tool in [*tools.order_tools("a@example.com"), *tools.refund_tools("a@example.com")]:
+        assert "email" not in tool.parameters["properties"]
+
+
 def test_a_payment_link_needs_the_matching_email(tools):
     link = tools.create_payment_link("ORD-1004", "meera@example.com")
     assert link["amount"] == "Rs 699"
