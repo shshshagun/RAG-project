@@ -46,6 +46,19 @@ def show_reply(reply):
                 st.caption(f"{source['file']}\n\n{text}")
 
 
+def save_rating(message, key):
+    rating = st.session_state[key]  # 1: thumbs up, 0: thumbs down, None: taken back
+    if rating is None:
+        services.feedback().remove(message["id"])
+    else:
+        services.feedback().save(message["id"], message["question"], message["text"], rating)
+
+
+def show_rating(message):
+    key = f"rating_{message['id']}"
+    st.feedback("thumbs", key=key, on_change=save_rating, args=(message, key))
+
+
 def place_order():
     """Only this button places an order. The agents have no tool for it."""
     if not cart:
@@ -213,6 +226,8 @@ for message in messages:
             st.markdown(message["text"])
         else:
             show_reply(message)
+            if "id" in message:
+                show_rating(message)
             if customer and "order" in message:
                 show_order_card(message["order"])
             # Only under the latest reply, so there is never an old cart on the screen.
@@ -227,6 +242,10 @@ if question:
     if "cart" in reply:
         cart.clear()
         cart.update(reply.pop("cart"))
+    # Blocked messages may hold private details, such as a card number. They get no
+    # rating, because a rating saves the question.
+    if reply["steps"] and "safety check" not in reply["steps"][0]:
+        reply |= {"id": uuid.uuid4().hex, "question": question}
     st.session_state.messages.append({"role": "assistant", **reply})
     # Draw the page again from the saved messages, so no reply can appear twice.
     st.rerun()

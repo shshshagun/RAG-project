@@ -1,6 +1,5 @@
 import pytest
 
-
 from evaluate import check, evaluate
 from replies import UNKNOWN
 

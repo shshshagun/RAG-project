@@ -145,6 +145,24 @@ if finished:
         alt="Finished refund requests",
     )
 
+ratings = services.feedback().all()
+if ratings:
+    st.subheader("Answer ratings")
+    helpful = sum(rating["helpful"] for rating in ratings)
+    st.caption(f"{helpful} of {len(ratings)} rated answers were helpful.")
+    st.dataframe(
+        [
+            {
+                "Helpful": "Yes" if rating["helpful"] else "No",
+                "Question": rating["question"],
+                "Answer": rating["answer"],
+            }
+            for rating in ratings
+        ],
+        hide_index=True,
+        alt="Ratings that customers gave to the assistant's answers",
+    )
+
 with st.container(horizontal=True):
     st.button("Sign out", icon=":material/logout:", key="sign_out", on_click=sign_out)
     st.button(

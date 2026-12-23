@@ -64,6 +64,7 @@ You cannot approve or send a refund. A team member decides, so never promise one
 If a tool returns an error, explain it plainly. Keep replies short and kind.
 """
 
+
 class ChatState(TypedDict, total=False):
     messages: Annotated[list, operator.add]  # Remembered for the whole conversation
     email: str | None  # The signed-in customer. Set by the app, not by the model.

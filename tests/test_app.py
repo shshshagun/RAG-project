@@ -75,6 +75,31 @@ def test_a_question_gets_a_reply_with_sources(chat):
     assert any("returns.md" in text for text in shown)
 
 
+def test_an_answer_can_be_rated_and_the_team_sees_it(chat, monkeypatch):
+    chat.chat_input[0].set_value("How long to return?").run()
+    key = f"rating_{chat.session_state['messages'][1]['id']}"
+    for rating, saved in ((1, [1]), (0, [0]), (None, [])):
+        chat.feedback(key=key).set_value(rating).run()
+        assert not chat.exception
+        assert [r["helpful"] for r in services.feedback().all()] == saved
+    chat.feedback(key=key).set_value(0).run()
+    monkeypatch.setenv("TEAM_PASSWORD", "example-only")
+    at = open_app("app_pages/team.py")
+    sign_in(at, "example-only")
+    assert at.dataframe[0].value["Question"][0] == "How long to return?"
+
+
+def test_a_blocked_message_cannot_be_rated(chat, monkeypatch):
+    class BlockingGraph:
+        def ask(self, *_):
+            return {"text": "No.", "sources": [], "steps": ["Stopped by a safety check"]}
+
+    monkeypatch.setattr("services.support_graph", BlockingGraph)
+    chat.chat_input[0].set_value("4111 1111 1111 1111").run()
+    assert not chat.exception
+    assert "id" not in chat.session_state["messages"][1]
+
+
 def test_a_suggestion_is_asked_once(chat):
     chat.pills[0].set_value(chat.pills[0].options[0]).run()
     assert not chat.exception

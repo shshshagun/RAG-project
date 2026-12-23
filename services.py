@@ -8,6 +8,7 @@ from google import genai
 
 from approval import ApprovalGraph
 from database import Store
+from feedback import Feedback
 from graph import SupportGraph
 from knowledge import GeminiEmbedder
 from payments import Payments, make_client
@@ -46,6 +47,11 @@ def payments():
 @st.cache_resource(show_spinner=False)
 def refunds():
     return Refunds(store(), razorpay_client())
+
+
+@st.cache_resource(show_spinner=False)
+def feedback():
+    return Feedback(store())
 
 
 @st.cache_resource(show_spinner=False)
