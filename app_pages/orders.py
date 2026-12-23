@@ -7,7 +7,7 @@ from customer import DEMO_CUSTOMERS, current_customer, sign_in_as_demo, sign_in_
 from errors import StoreError
 from refunds import refund_problem
 from tools import rupees
-from ui import ORDER_STATUS, REFUND_STATUS, show_payment, status_badge
+from ui import ORDER_STATUS, REFUND_STATUS, show_payment, show_receipt, status_badge
 
 STAGES = ["awaiting_payment", "confirmed", "shipped", "delivered"]
 
@@ -24,17 +24,20 @@ def close_order():
 def ask_for_refund(order):
     st.markdown(f"**{order['id']}**, {rupees(order['total'])}")
     reason = st.text_area("Why do you want a refund?", max_chars=300)
-    st.caption("A team member checks every request before any money is sent.")
+    st.caption(
+        "A team member checks this request before any money is sent."
+        if services.refunds().needs_approval(order)
+        else "This order is new and not shipped, so it is cancelled and refunded right away."
+    )
     if st.button("Send request", type="primary", key="send_refund_request"):
         if not reason.strip():
             st.error("Please give a short reason.")
             return
         try:
-            refund = services.refunds().draft(order, reason.strip())
+            services.approvals().request(order, reason.strip())
         except StoreError as error:
             st.error(str(error))
             return
-        services.approvals().start(refund["id"])
         st.rerun()
 
 
@@ -59,6 +62,7 @@ def show_refund(order):
                 st.markdown("**Refund request**", width="content")
                 status_badge(REFUND_STATUS, refund["status"])
             st.caption(f"{rupees(refund['amount'])}: {refund['reason']}")
+            show_receipt(order, "order")
     if refund is None or refund["status"] == "rejected":
         problem = refund_problem(order, services.refunds().today())
         st.button(

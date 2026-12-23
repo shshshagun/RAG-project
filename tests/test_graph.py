@@ -117,7 +117,7 @@ def test_the_refund_agent_can_only_draft(make_graph, store):
         "A team member will check it.",
     )
     reply = graph.ask("Refund ORD-1001, too big", "chat-1", "aarav@example.com")
-    assert reply["steps"][-1] == "Asked the team to approve a refund"
+    assert reply["steps"][-1] == "Applied the refund rules"
     assert Refunds(store).all()[0]["status"] == "waiting"
     assert store.order(1001)["status"] == "delivered"
     offered = client.calls[1]["config"].tools[0].function_declarations
@@ -150,7 +150,7 @@ def test_an_email_in_the_message_does_not_open_another_customers_order(make_grap
 @pytest.mark.parametrize(
     ("order_id", "email", "step"),
     [
-        ("ORD-1003", "kabir@example.com", "Asked the team to approve a cancellation"),
+        ("ORD-1003", "kabir@example.com", "Applied the cancellation rules"),
         ("ORD-1001", "aarav@example.com", "was delivered"),
         ("ORD-1004", "meera@example.com", "is not paid"),
         ("ORD-1006", "isha@example.com", "already been refunded"),

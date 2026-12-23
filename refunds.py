@@ -1,15 +1,17 @@
-"""Refund rules and refund requests. The model can only ask for a refund."""
+"""Refund rules and refund requests. The rules decide, never the model."""
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from razorpay.errors import BadRequestError
 
 from connections import INTEGRITY_ERRORS
+from database import now
 from errors import StoreError
 from payments import TIMEOUT
 
 RETURN_DAYS = 7
+INSTANT_HOURS = 12
 
 
 def refund_problem(order, today):
@@ -28,6 +30,14 @@ def refund_problem(order, today):
     return None
 
 
+def in_instant_window(order, moment):
+    """Whether an order is paid, not shipped and at most 12 hours old."""
+    if order["status"] != "confirmed" or not order["placed_at"]:
+        return False
+    age = moment - datetime.fromisoformat(order["placed_at"])
+    return age <= timedelta(hours=INSTANT_HOURS)
+
+
 class Refunds:
     def __init__(self, store, client=None, today=date.today):
         self.store = store
@@ -37,14 +47,21 @@ class Refunds:
             # The app stopped in the middle of sending, so the result is not known.
             db.execute("UPDATE refunds SET status = 'unknown' WHERE status = 'processing'")
 
+    def needs_approval(self, order):
+        """Only the first request for a new, unshipped order skips the team."""
+        instant = in_instant_window(order, datetime.now(timezone.utc))
+        return not instant or self.for_order(order["number"]) is not None
+
     def draft(self, order, reason):
-        """Save a refund request. Nothing is sent until a person approves it."""
+        """Save a refund request. Nothing is sent yet."""
         problem = refund_problem(order, self.today())
         if problem:
             raise StoreError(problem)
         refund_id = uuid.uuid4().hex
         try:
             with self.store.connect() as db:
+                if not self.store.lock_order(db, order["number"], order["status"]):
+                    raise StoreError("This order has just changed. Please try again.")
                 db.execute(
                     "INSERT INTO refunds "
                     "(id, order_number, amount, reason, status, created_at) "
@@ -149,7 +166,3 @@ class Refunds:
         with self.store.connect() as db:
             rows = db.execute("SELECT * FROM refunds ORDER BY created_at DESC")
             return [dict(row) for row in rows]
-
-
-def now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")

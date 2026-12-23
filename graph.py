@@ -18,7 +18,8 @@ ROUTER_INSTRUCTIONS = """You sort messages for an online store's support assista
 Read the conversation and classify the customer's last message:
 - policy: a general question about store rules, for example how shipping, payments, returns
   or refunds work, or how many days there are to return something
-- order: the customer wants to see, check or pay for an order they already placed
+- order: the customer wants to see, check or pay for an order they already placed, or
+  wants proof of a refund they already got
 - shop: finding, choosing or comparing products, the cart, buying something new, or
   ordering the same items again
 - refund: the customer asks you to return or cancel something they ordered, or to give
@@ -46,6 +47,8 @@ If more than one order could be meant, ask which one. Never guess an order ID.
 Look orders up again each time, because their status can change during the chat.
 If an order has a refund_request, always mention its result together with the status.
 If a tool returns an error, explain it plainly.
+If the customer asks for proof of a refund, use get_order. The app shows the
+receipt below your reply, so answer in one sentence and never copy the receipt itself.
 Only state facts that a tool returned, and copy payment links exactly. Keep replies short and friendly.
 """
 
@@ -70,8 +73,11 @@ find it. If more than one order could be meant, ask which one. If the reason is 
 ask for it. Never guess either of them, and never ask for an email address.
 Once you have both, use draft_refund. To cancel an order that has not been delivered, use
 cancel_order instead, which needs no reason. Each tool checks the store's rules for you.
-You cannot approve or send a refund. A team member decides, so never promise one
-and never say "shortly" or "soon", or that it will be approved.
+The tool's result says what happened. Say that an order is cancelled or refunded only if
+the result says so, and then give the refund ID. If it needs the team, say that it is only
+a request, and never say "shortly" or "soon", or that it will be approved.
+If the customer asks for proof of a refund, use get_order. The app shows the
+receipt below your reply, so answer in one sentence and never copy the receipt itself.
 Look orders up again each time, because their status can change during the chat.
 If an order has a refund_request, always mention its result together with the status.
 If a tool returns an error, explain it plainly. Keep replies short and kind.
@@ -85,6 +91,7 @@ class ChatState(TypedDict, total=False):
     route: str
     question: str  # The last message as one English question
     language: str
+    receipt_for: str | None  # The order whose refund receipt the chat shows
     sources: list
     steps: list
 
@@ -133,6 +140,7 @@ class SupportGraph:
                 "messages": [{"role": "user", "text": text}],
                 "email": email,
                 "cart": dict(cart or {}),
+                "receipt_for": None,
                 "sources": [],
                 "steps": [],
             },
@@ -143,7 +151,9 @@ class SupportGraph:
                 if on_step:
                     on_step(step)
             shown = len(state["steps"])
+        shown_order = {"order": state["receipt_for"]} if state["receipt_for"] else {}
         return {
+            **shown_order,
             "text": state["messages"][-1]["text"],
             "sources": state["sources"],
             "steps": state["steps"],
@@ -229,7 +239,10 @@ class SupportGraph:
     def _specialist(self, state, instructions, tools_for):
         if not state["email"]:
             return {"messages": [{"role": "assistant", "text": SIGN_IN[state["language"]]}]}
-        return self._run(state, instructions, tools_for(state["email"]))
+        shown = []
+        reply = self._run(state, instructions, tools_for(state["email"], shown))
+        # With more than one receipt, the text lists them and the chat shows the last.
+        return {**reply, "receipt_for": shown[-1] if shown else None}
 
     def _run(self, state, instructions, tools):
         instructions += f"Reply in {state['language']}.\n"

@@ -278,6 +278,43 @@ def test_a_customer_can_ask_for_a_refund():
     assert services.refunds().for_order(1001)["status"] == "waiting"
 
 
+def paid_order(razorpay, monkeypatch):
+    """A new order of Aarav, paid in the pretend Razorpay."""
+    monkeypatch.setattr("services.razorpay_client", lambda: razorpay)
+    order = services.store().create_order("Aarav", "aarav@example.com", {5: 2})
+    services.payments().payment_link(order)
+    razorpay.pay("plink_1")
+    services.payments().check(services.store().order(1031))
+
+
+def test_a_new_order_is_refunded_at_once_with_a_receipt(monkeypatch):
+    paid_order(FakeRazorpay(), monkeypatch)
+    at = open_app("app_pages/orders.py", demo="aarav")
+    at.button(key="open_ORD-1031").click().run()
+    at.button(key="ask_refund").click().run()
+    assert any("right away" in caption.value for caption in at.caption)
+    at.text_area[0].set_value("Ordered twice").run()
+    at.button(key="send_refund_request").click().run()
+    assert not at.exception
+    assert services.store().order(1031)["status"] == "refunded"
+    assert "rfnd_1" in str([table.value.to_string() for table in at.table])
+
+
+def test_the_chat_shows_a_refund_receipt(chat, monkeypatch):
+    class RefundGraph:
+        def ask(self, text, conversation_id, email, cart, on_step):
+            services.approvals().request(services.store().order(1031), "Cancelled")
+            return {"text": "Refunded.", "sources": [], "steps": [], "order": "ORD-1031"}
+
+    paid_order(FakeRazorpay(), monkeypatch)
+    monkeypatch.setattr("services.support_graph", RefundGraph)
+    chat.session_state["demo_customer"] = "aarav@example.com"
+    chat.chat_input[0].set_value("Cancel ORD-1031").run()
+    assert not chat.exception
+    shown = str([table.value.to_string() for table in chat.table])
+    assert "rfnd_1" in shown and "pay_plink_1" in shown and "Rs 798" in shown
+
+
 def test_the_refund_button_explains_why_it_is_off():
     at = open_app("app_pages/orders.py", demo="diya")
     at.button(key="open_ORD-1002").click().run()
@@ -332,6 +369,16 @@ def test_a_team_member_can_reject_a_refund(team):
     assert not team.exception
     assert services.refunds().for_order(1001)["status"] == "rejected"
     assert services.store().order(1001)["status"] == "delivered"
+
+
+def test_a_team_member_can_ship_an_order(team, monkeypatch):
+    paid_order(FakeRazorpay(), monkeypatch)
+    sign_in(team, "example-only")
+    team.button(key="ship_1031").click().run()
+    assert not team.exception
+    order = services.store().order(1031)
+    assert order["status"] == "shipped" and order["shipped_at"]
+    assert "ship_1031" not in [button.key for button in team.button]
 
 
 def test_the_demo_data_can_be_reset(team):
