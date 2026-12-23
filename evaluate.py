@@ -99,7 +99,7 @@ def main():
         raise SystemExit("Add GEMINI_API_KEY to the .env file first.")
 
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
-    model = os.getenv("GEMINI_MODEL") or "gemini-flash-latest"
+    model = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
     questions = json.loads((FOLDER / "questions.json").read_text(encoding="utf-8"))
     index = DocumentIndex(GeminiEmbedder(client), chromadb.PersistentClient("chroma"))
     with tempfile.TemporaryDirectory() as folder:

@@ -129,9 +129,7 @@ if question:
     st.session_state.messages.append({"role": "user", "text": question})
     st.chat_message("user").markdown(question)
     with st.chat_message("assistant"):
-        working = st.empty()
-        with working.container():
-            reply = get_reply(question)
-        working.empty()
-        show_reply(reply)
+        reply = get_reply(question)
     st.session_state.messages.append({"role": "assistant", **reply})
+    # Draw the page again from the saved messages, so no reply can appear twice.
+    st.rerun()

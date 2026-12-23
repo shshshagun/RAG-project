@@ -73,7 +73,8 @@ streamlit run app.py
 | `GEMINI_API_KEY` | Chat |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Test payments and their refunds |
 | `TEAM_PASSWORD` | The Team page |
-| `GEMINI_MODEL` | Optional. Default: `gemini-flash-latest` |
+| `APP_URL` | Returning to the app after a payment. Use your live link when the app is online |
+| `GEMINI_MODEL` | Optional. Default: `gemini-3.5-flash-lite` |
 | `MAX_DISTANCE` | Optional. How close a document must be to count. Default: `0.5` |
 
 Pages that miss a setting explain what to add. The rest of the app keeps working.
@@ -107,6 +108,6 @@ Free hosting can clear local files. The app then rebuilds its database and searc
 ## Limits
 
 - Conversations are kept in memory and end when the app restarts.
-- Payment status updates when the customer presses **I have paid**. There are no webhooks.
+- Payment status updates when Razorpay sends the customer back or they press **I have paid**. There are no webhooks.
 - Shop orders stay "Confirmed" because there is no real delivery.
 - The Team page has one shared password. A real store would need separate accounts.

@@ -1,10 +1,13 @@
 """Stand-ins for outside services, so the tests need no keys or internet."""
 
+import hashlib
+import hmac
 import re
 import zlib
 from types import SimpleNamespace
 
 from google.genai import types
+from razorpay.utility import Utility
 
 SIZE = 512
 
@@ -61,6 +64,23 @@ class FakeRazorpay:
         self.refunds = {}
         self.refund_error = None
         self.links = {}
+        self.auth = ("rzp_test_example", "secret")
+        self.utility = Utility(self)  # The real signature check
+
+    def return_params(self, link_id):
+        """What Razorpay adds to our web address after a payment."""
+        link = self.links[link_id]
+        payment_id = link["payments"][0]["payment_id"]
+        text = "|".join([link_id, link["reference_id"], link["status"], payment_id])
+        return {
+            "razorpay_payment_id": payment_id,
+            "razorpay_payment_link_id": link_id,
+            "razorpay_payment_link_reference_id": link["reference_id"],
+            "razorpay_payment_link_status": link["status"],
+            "razorpay_signature": hmac.new(
+                self.auth[1].encode(), text.encode(), hashlib.sha256
+            ).hexdigest(),
+        }
 
     def create(self, data, **options):
         link_id = f"plink_{len(self.links) + 1}"
