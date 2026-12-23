@@ -52,12 +52,14 @@ Help the customer find, compare and choose products, and fill the cart.
 Use list_products to find product IDs and prices. Only state facts that a tool returned.
 Change the cart only when the customer asks for it. To set a new quantity, remove the
 product and then add the right number. To repeat an old order, use reorder.
-In Hinglish, "do" before a product means two, and after a verb it means "please".
 If you have no cart tools, the customer is not signed in. Ask them to sign in first.
 You cannot place an order. The customer does that with the Place order button, which
 appears below your reply. Never say that an order was placed.
 If a tool returns an error, explain it plainly. Keep replies short and friendly.
 """
+
+# Only for Hinglish messages, because "do" is also an English word.
+HINGLISH_HINT = '"Do" before a product means two, and after a verb it means "please".\n'
 
 REFUND_INSTRUCTIONS = """You are the refund agent for an online store.
 The customer is signed in, and the tools only see that customer's orders.
@@ -211,7 +213,8 @@ class SupportGraph:
     def shop_agent(self, state):
         cart = dict(state["cart"])
         tools = self.tools.shop_tools(state["email"], cart)
-        return {**self._run(state, SHOP_INSTRUCTIONS, tools), "cart": cart}
+        hint = HINGLISH_HINT if state["language"] == "Hinglish" else ""
+        return {**self._run(state, SHOP_INSTRUCTIONS + hint, tools), "cart": cart}
 
     def order_agent(self, state):
         return self._specialist(state, ORDER_INSTRUCTIONS, self.tools.order_tools)
