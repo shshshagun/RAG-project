@@ -65,11 +65,14 @@ def place_order():
 
 def show_cart_card():
     products = services.store().products()
-    names = {product["id"]: product["name"] for product in products}
+    by_id = {product["id"]: product for product in products}
     items_total, shipping = cart_total(cart, products)
     with st.container(border=True):
         st.markdown("**Your cart**")
-        rows = {f"{count} x {names[item]}": "" for item, count in cart.items()}
+        rows = {
+            f"{count} x {by_id[item]['name']}": rupees(by_id[item]["price"] * count)
+            for item, count in cart.items()
+        }
         rows["Shipping"] = rupees(shipping) if shipping else "Free"
         rows["Total"] = rupees(items_total + shipping)
         st.table(rows, border="horizontal")
@@ -151,13 +154,22 @@ with st.sidebar:
                         on_click=ask_about,
                         args=(order["id"], "Add the same items to my cart as in"),
                     )
-                    st.button(
-                        "Refund",
-                        key=f"refund_{order['id']}",
-                        size="small",
-                        on_click=ask_about,
-                        args=(order["id"], "I changed my mind and want a refund for"),
-                    )
+                    if order["status"] in ("confirmed", "shipped"):
+                        st.button(
+                            "Cancel",
+                            key=f"cancel_{order['id']}",
+                            size="small",
+                            on_click=ask_about,
+                            args=(order["id"], "Please cancel"),
+                        )
+                    if order["status"] == "delivered":
+                        st.button(
+                            "Refund",
+                            key=f"refund_{order['id']}",
+                            size="small",
+                            on_click=ask_about,
+                            args=(order["id"], "I changed my mind and want a refund for"),
+                        )
 
 if not os.getenv("GEMINI_API_KEY"):
     st.title("How can we help?")

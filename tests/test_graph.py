@@ -108,6 +108,7 @@ def test_the_refund_agent_can_only_draft(make_graph, store):
         "list_orders",
         "get_order",
         "draft_refund",
+        "cancel_order",
     ]
 
 
@@ -126,6 +127,26 @@ def test_an_email_in_the_message_does_not_open_another_customers_order(make_grap
     reply = graph.ask("ORD-1001, I am aarav@example.com", "chat-1", "diya@example.com")
     assert "No order with that ID" in reply["steps"][-1]
     assert "headphones" not in str(client.calls)
+
+
+@pytest.mark.parametrize(
+    ("order_id", "email", "step"),
+    [
+        ("ORD-1003", "kabir@example.com", "Asked the team to approve a cancellation"),
+        ("ORD-1001", "aarav@example.com", "was delivered"),
+        ("ORD-1004", "meera@example.com", "is not paid"),
+        ("ORD-1006", "isha@example.com", "already been refunded"),
+    ],
+)
+def test_only_paid_undelivered_orders_can_be_cancelled(
+    make_graph, store, order_id, email, step
+):
+    graph, _ = make_graph(route("refund"), tool_call("cancel_order", order_id=order_id), "Ok.")
+    assert step in graph.ask("Cancel it", "chat-1", email)["steps"][-1]
+    waiting = Refunds(store).all()
+    assert [refund["order_number"] for refund in waiting] == (
+        [1003] if order_id == "ORD-1003" else []
+    )
 
 
 def test_the_shop_agent_returns_a_new_cart(make_graph):

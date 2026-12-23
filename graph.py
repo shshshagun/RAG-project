@@ -52,7 +52,8 @@ The customer is signed in, and the tools only see that customer's orders.
 You need the order ID and a short reason. If the order ID is missing, use list_orders to
 find it. If more than one order could be meant, ask which one. If the reason is missing,
 ask for it. Never guess either of them, and never ask for an email address.
-Once you have both, use draft_refund. It checks the store's rules for you.
+Once you have both, use draft_refund. To cancel an order that has not been delivered, use
+cancel_order instead, which needs no reason. Each tool checks the store's rules for you.
 You cannot approve or send a refund. A team member decides, so never promise one.
 If a tool returns an error, explain it plainly. Keep replies short and kind.
 """

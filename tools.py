@@ -245,6 +245,15 @@ class StoreTools:
             "amount": rupees(refund["amount"]),
         }
 
+    def cancel_order(self, order_id, email):
+        """Cancelling is a full refund, so it follows the same rules and approval."""
+        order = self.find_order(order_id, email)
+        if order["status"] == "awaiting_payment":
+            raise StoreError("This order is not paid, so it can simply be left unpaid.")
+        if order["status"] == "delivered":
+            raise StoreError("This order was delivered, so the return rules apply instead.")
+        return self.draft_refund(order_id, email, "Cancelled before delivery")
+
     def refund_tools(self, email):
         return [
             *self._shared_tools(email),
@@ -261,6 +270,13 @@ class StoreTools:
                     "required": ["order_id", "reason"],
                 },
                 lambda order_id, reason: self.draft_refund(order_id, email, reason),
+            ),
+            Tool(
+                "cancel_order",
+                "Asked the team to approve a cancellation",
+                "Ask a team member to cancel and refund a paid order that is not delivered.",
+                ORDER_FIELDS,
+                lambda order_id: self.cancel_order(order_id, email),
             ),
         ]
 
