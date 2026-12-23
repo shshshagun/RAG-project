@@ -3,7 +3,7 @@
 Money is stored in paise (Rs 1 = 100 paise), which is what Razorpay expects.
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from connections import open_database
 from demo_data import CUSTOMERS, PRODUCTS, demo_orders
@@ -16,6 +16,9 @@ DEMO_ORDERS = 30
 # Raise this when the tables change. Older databases are then rebuilt, which deletes
 # their orders. That is fine for a demo, but a real store would need migrations.
 SCHEMA_VERSION = 3
+
+# Columns that were added later. Older databases get them without losing their orders.
+NEW_ORDER_COLUMNS = ("placed_at", "shipped_at")
 
 SCHEMA = """
 DROP TABLE IF EXISTS refunds;
@@ -50,7 +53,9 @@ CREATE TABLE orders (
     demo_payment INTEGER NOT NULL DEFAULT 0,  -- 1: made-up order, never paid for real
     payment_link_id TEXT,
     payment_link_url TEXT,
-    payment_id TEXT UNIQUE
+    payment_id TEXT UNIQUE,
+    placed_at TEXT,  -- Exact time in UTC. Empty for the made-up orders.
+    shipped_at TEXT
 );
 CREATE TABLE order_items (
     order_number INTEGER NOT NULL REFERENCES orders (number),
@@ -77,6 +82,10 @@ CREATE UNIQUE INDEX one_refund_per_order ON refunds (order_number)
 """
 
 
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
 def order_id(number):
     return f"ORD-{number}"
 
@@ -97,6 +106,12 @@ class Store:
         self.connect = self.database.connect
         if self.database.version() != SCHEMA_VERSION:
             self.reset(today)
+        self._add_new_columns()
+
+    def _add_new_columns(self):
+        with self.connect() as db:
+            for column in set(NEW_ORDER_COLUMNS) - self.database.columns(db, "orders"):
+                db.execute(f"ALTER TABLE orders ADD COLUMN {column} TEXT")
 
     def products(self):
         with self.connect() as db:
@@ -124,6 +139,7 @@ class Store:
                 None,
                 quantities,
             )
+            db.execute("UPDATE orders SET placed_at = ? WHERE number = ?", (now(), number))
         return self.order(number)
 
     def order(self, number):
@@ -204,6 +220,31 @@ class Store:
                 "WHERE number = ? AND status = 'awaiting_payment'",
                 (payment_id, number),
             )
+
+    def orders_to_ship(self):
+        """Return the paid orders that nobody has shipped yet, newest first."""
+        return self._orders("orders.status = ?", "confirmed")
+
+    def mark_shipped(self, number):
+        """Ship a paid order, unless it is being refunded. Return whether it worked."""
+        with self.connect() as db:
+            self.lock_order(db, number, "confirmed")
+            changed = db.execute(
+                "UPDATE orders SET status = 'shipped', shipped_at = ? "
+                "WHERE number = ? AND status = 'confirmed' AND NOT EXISTS ("
+                "SELECT 1 FROM refunds WHERE order_number = ? AND status != 'rejected')",
+                (now(), number, number),
+            )
+            return changed.rowcount == 1
+
+    def lock_order(self, db, number, status):
+        """Make others wait until our changes are saved, so that an order cannot be
+        shipped and refunded at the same moment. Return False if the status changed."""
+        locked = db.execute(
+            "UPDATE orders SET status = status WHERE number = ? AND status = ?",
+            (number, status),
+        )
+        return locked.rowcount == 1
 
     def refresh_demo_dates(self, today=None):
         """Move the demo orders forward, so "delivered 3 days ago" stays true."""
