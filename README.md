@@ -1,6 +1,6 @@
 # ResolveAI
 
-An AI support assistant for a made-up online store. It answers policy questions from the store's documents, looks up orders, fills a cart, takes mock orders in Razorpay test mode, and sends a refund only after a person approves it.
+An AI support assistant for a made-up online store. It answers policy questions from the store's documents, looks up orders, fills a cart, takes mock orders in Razorpay test mode, and handles refunds: a new, unshipped order is refunded at once, and anything else waits for a person to approve it.
 
 All products, customers and orders are made up. Payments use **test mode only**, so no real money moves.
 
@@ -12,8 +12,8 @@ All products, customers and orders are made up. Payments use **test mode only**,
 - **Ratings:** a thumbs up or down on each answer, listed on the Team page
 - **Shop:** product filters, a cart and mock orders
 - **Sign-in:** a Google account, or a demo customer to try it without one
-- **Your orders:** order progress, test payment and refund requests
-- **Team:** a password-protected page to approve or reject refunds
+- **Your orders:** order progress, test payment, refund requests and refund receipts
+- **Team:** a password-protected page to mark orders as shipped, and to approve or reject refunds
 
 ## How it works
 
@@ -25,11 +25,12 @@ flowchart TD
     R -->|policy| P[Researcher] --> C[(ChromaDB)]
     R -->|shop| K[Shop agent] --> L[Cart, then the customer places the order]
     R -->|order| O[Order agent] --> T[Order and payment tools]
-    R -->|refund| F[Refund agent] --> D[Draft refund]
+    R -->|refund| F[Refund agent] --> D{Unshipped and under 12 hours old?}
     R -->|other| H[Fixed reply]
     T --> S[(Postgres or SQLite)]
     T --> Z[Razorpay test mode]
-    D --> A{A person approves?}
+    D -->|yes| X
+    D -->|no| A{A person approves?}
     A -->|yes| X[Send refund] --> Z
     A -->|no| N[Rejected]
 ```
@@ -41,7 +42,7 @@ flowchart TD
 | RAG | `assistant.py` answers only from the chunks that were found |
 | Agent orchestration and memory | `graph.py` routes messages with LangGraph and remembers the conversation |
 | Tool calling | `agent.py` runs the tools in `tools.py` that the model asks for |
-| Human in the loop | `approval.py` pauses each refund until a person decides |
+| Human in the loop | `approval.py` pauses a refund until a person decides, unless the order is new and unshipped |
 | Guardrails | `guardrails.py` checks every message before the model sees it |
 | Evaluation | `evaluate.py` scores the assistant on 30 questions |
 
@@ -51,7 +52,9 @@ flowchart TD
 
 - Only `rzp_test_` keys are accepted. The app stops if it finds a live key.
 - Amounts always come from the database, never from the model or the customer.
-- The model can ask for a refund, but it has no tool that sends one.
+- The model can only ask for a refund. Plain code decides whether it is sent at once (paid, not shipped, placed at most 12 hours ago, first request) or needs a person.
+- An order cannot be shipped and refunded at the same moment, because both lock it first.
+- Refund receipts are built from the database, not written by the model.
 - The database allows one refund per order, and retries cannot refund twice.
 - The shop agent can only change a copy of the visitor's own cart, up to 5 of each product. It has no tool that sets a price or places an order: the customer presses **Place order**.
 - Customers see only their own orders. The email comes from the sign-in, never from the model or the message.
