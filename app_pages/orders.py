@@ -3,17 +3,17 @@
 import streamlit as st
 
 import services
-from demo_data import EXAMPLES
+from customer import DEMO_CUSTOMERS, current_customer, sign_in_as_demo, sign_in_button
 from errors import StoreError
 from refunds import refund_problem
-from tools import NOT_FOUND, rupees
+from tools import rupees
 from ui import ORDER_STATUS, REFUND_STATUS, status_badge
 
 STAGES = ["awaiting_payment", "confirmed", "shipped", "delivered"]
 
 
-def open_order(order_id, email):
-    st.session_state.open_order = (order_id, email)
+def open_order(order_id):
+    st.session_state.open_order = order_id
 
 
 def close_order():
@@ -136,52 +136,68 @@ def welcome_back():
         return
     st.query_params.clear()
     if order is None:
-        st.error("We could not match that payment. Look up your order to check it.")
+        st.error("We could not match that payment. Open your order to check it.")
         return
-    open_order(order["id"], order["email"])
-    if order["status"] == "awaiting_payment":
+    # Razorpay opens a new tab, which does not know the demo customer yet.
+    if current_customer() is None and order["email"] in DEMO_CUSTOMERS:
+        sign_in_as_demo(order["email"])
+        st.session_state.payment_notice = order["status"]
+        open_order(order["id"])
+        st.rerun()
+    open_order(order["id"])
+    show_payment_notice(order["status"])
+
+
+def show_payment_notice(status):
+    if status == "awaiting_payment":
         st.info("Razorpay has not confirmed the payment yet. Press I have paid in a moment.")
     else:
         st.success("Payment received. Thank you!", icon=":material/check_circle:")
 
 
-st.title("Your order")
+st.title("Your orders")
 
 if "razorpay_payment_link_id" in st.query_params:
     welcome_back()
+if "payment_notice" in st.session_state:
+    show_payment_notice(st.session_state.pop("payment_notice"))
 
+customer = current_customer()
+if customer is None:
+    st.markdown("Sign in to see your orders, pay for them or ask for a refund.")
+    sign_in_button("orders")
+    st.stop()
+
+found = None
 if "open_order" in st.session_state:
-    found = services.store().order_for_customer(*st.session_state.open_order)
+    found = services.store().order_for_customer(st.session_state.open_order, customer.email)
+
+if found:
     st.button(
-        "Look up another order",
+        "All orders",
         icon=":material/arrow_back:",
         type="tertiary",
         key="back",
         on_click=close_order,
     )
-    if found:
-        show_order(found)
-    else:
-        st.error(NOT_FOUND)
+    show_order(found)
 else:
-    st.caption("Enter the order ID and the email address used for the order.")
-    with st.form("lookup"):
-        order_id = st.text_input("Order ID", placeholder="ORD-1001", max_chars=20)
-        email = st.text_input("Email", placeholder="aarav@example.com", max_chars=100)
-        if st.form_submit_button("Find order", type="primary"):
-            open_order(order_id, email)
-            st.rerun()
-    st.subheader("Or open a demo order")
+    orders = services.store().orders_of(customer.email)
+    if not orders:
+        st.markdown("You have no orders yet.")
+        st.page_link("app_pages/shop.py", label="Go to the shop", icon=":material/storefront:")
     with st.grid("auto", min_column_width=220):
-        for example, example_email, note in EXAMPLES:
+        for order in orders:
             with st.container(border=True, height="stretch"):
-                st.markdown(f"**{example}**")
-                st.caption(note)
+                st.markdown(f"**{order['id']}**")
+                status_badge(ORDER_STATUS, order["status"])
+                st.caption(", ".join(item["name"] for item in order["items"]))
                 st.space("stretch")
+                st.markdown(f"**{rupees(order['total'])}**")
                 st.button(
                     "Open",
-                    key=f"open_{example}",
+                    key=f"open_{order['id']}",
                     width="stretch",
                     on_click=open_order,
-                    args=(example, example_email),
+                    args=(order["id"],),
                 )

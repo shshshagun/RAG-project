@@ -1,8 +1,8 @@
 # Order tracking
 
 ## Checking an order
-- Share your order ID and the email address used for the order to see its status.
-- Order details are shown only when both match.
+- Sign in to see your orders and their status.
+- Order details are shown only to the customer who placed the order.
 
 ## What each status means
 - Awaiting payment: the order was placed but not paid.

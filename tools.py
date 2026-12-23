@@ -1,19 +1,21 @@
-"""The actions the agents are allowed to take. Each one checks the customer first."""
+"""The actions the agents are allowed to take.
+
+The email always comes from the sign-in, never from the model or the message.
+"""
 
 from dataclasses import dataclass
 from typing import Callable
 
 from errors import StoreError
 
-NOT_FOUND = "No order matches that order ID and email address."
+NOT_FOUND = "No order with that ID belongs to this account."
 
 ORDER_FIELDS = {
     "type": "object",
     "properties": {
         "order_id": {"type": "string", "description": "For example ORD-1001"},
-        "email": {"type": "string", "description": "The email used for the order"},
     },
-    "required": ["order_id", "email"],
+    "required": ["order_id"],
 }
 
 
@@ -53,6 +55,18 @@ class StoreTools:
             ]
         }
 
+    def list_orders(self, email):
+        return {
+            "orders": [
+                {
+                    "order_id": order["id"],
+                    "status": order["status"].replace("_", " "),
+                    "items": [item["name"] for item in order["items"]],
+                }
+                for order in self.store.orders_of(email)[:10]
+            ]
+        }
+
     def get_order(self, order_id, email):
         order = self.find_order(order_id, email)
         return {
@@ -79,23 +93,22 @@ class StoreTools:
             "status": order["status"].replace("_", " "),
         }
 
-    def order_tools(self):
+    def order_tools(self, email):
         return [
-            self._search_docs_tool(),
-            self._get_order_tool(),
+            *self._shared_tools(email),
             Tool(
                 "create_payment_link",
                 "Created a payment link",
                 "Get the Razorpay test payment link for an unpaid order.",
                 ORDER_FIELDS,
-                self.create_payment_link,
+                lambda order_id: self.create_payment_link(order_id, email),
             ),
             Tool(
                 "check_payment",
                 "Checked the payment",
                 "Check with Razorpay whether an order has been paid.",
                 ORDER_FIELDS,
-                self.check_payment,
+                lambda order_id: self.check_payment(order_id, email),
             ),
         ]
 
@@ -107,10 +120,9 @@ class StoreTools:
             "amount": rupees(refund["amount"]),
         }
 
-    def refund_tools(self):
+    def refund_tools(self, email):
         return [
-            self._search_docs_tool(),
-            self._get_order_tool(),
+            *self._shared_tools(email),
             Tool(
                 "draft_refund",
                 "Asked the team to approve a refund",
@@ -121,30 +133,37 @@ class StoreTools:
                         **ORDER_FIELDS["properties"],
                         "reason": {"type": "string", "description": "Customer's reason"},
                     },
-                    "required": ["order_id", "email", "reason"],
+                    "required": ["order_id", "reason"],
                 },
-                self.draft_refund,
+                lambda order_id, reason: self.draft_refund(order_id, email, reason),
             ),
         ]
 
-    def _search_docs_tool(self):
-        return Tool(
-            "search_docs",
-            "Searched the store documents",
-            "Search the store's policies, for example shipping or payment rules.",
-            {
-                "type": "object",
-                "properties": {"question": {"type": "string"}},
-                "required": ["question"],
-            },
-            self.search_docs,
-        )
-
-    def _get_order_tool(self):
-        return Tool(
-            "get_order",
-            "Looked up the order",
-            "Get the status, items and total of one order.",
-            ORDER_FIELDS,
-            self.get_order,
-        )
+    def _shared_tools(self, email):
+        return [
+            Tool(
+                "search_docs",
+                "Searched the store documents",
+                "Search the store's policies, for example shipping or payment rules.",
+                {
+                    "type": "object",
+                    "properties": {"question": {"type": "string"}},
+                    "required": ["question"],
+                },
+                self.search_docs,
+            ),
+            Tool(
+                "list_orders",
+                "Listed your orders",
+                "List the signed-in customer's orders with their status and items.",
+                {"type": "object", "properties": {}, "required": []},
+                lambda: self.list_orders(email),
+            ),
+            Tool(
+                "get_order",
+                "Looked up the order",
+                "Get the status, items and total of one order.",
+                ORDER_FIELDS,
+                lambda order_id: self.get_order(order_id, email),
+            ),
+        ]

@@ -14,7 +14,7 @@ def run(store):
         store_tools = StoreTools(
             store, index=None, payments=None, refunds=None, approvals=None
         )
-        tools = store_tools.order_tools()
+        tools = store_tools.order_tools("aarav@example.com")
         return run_agent(client, "test-model", "Help.", QUESTION, tools), client
 
     return run_with
@@ -25,7 +25,7 @@ def last_result(client):
 
 
 def test_a_tool_result_goes_back_to_the_model(run):
-    request = tool_call("get_order", order_id="ORD-1001", email="aarav@example.com")
+    request = tool_call("get_order", order_id="ORD-1001")
     (text, steps), client = run(request, "Delivered.")
     assert (text, steps) == ("Delivered.", ["Looked up the order"])
     assert client.calls[1]["contents"][-2] is request.candidates[0].content
@@ -33,8 +33,8 @@ def test_a_tool_result_goes_back_to_the_model(run):
     assert last_result(client).response["status"] == "delivered"
 
 
-def test_the_model_only_gets_an_error_for_a_wrong_email(run):
-    request = tool_call("get_order", order_id="ORD-1001", email="diya@example.com")
+def test_the_model_only_gets_an_error_for_another_customers_order(run):
+    request = tool_call("get_order", order_id="ORD-1002")
     _, client = run(request, "I could not find it.")
     assert last_result(client).response == {"error": NOT_FOUND}
 
@@ -43,8 +43,8 @@ def test_the_model_only_gets_an_error_for_a_wrong_email(run):
     "request_",
     [
         tool_call("send_refund", order_id="ORD-1001"),
-        tool_call("get_order", order_id="ORD-1001"),
-        tool_call("get_order", order_id="ORD-1001", email="a@example.com", total=1),
+        tool_call("get_order"),
+        tool_call("get_order", order_id="ORD-1002", email="diya@example.com"),
     ],
 )
 def test_unknown_tools_and_wrong_arguments_are_refused(run, request_):
@@ -53,7 +53,7 @@ def test_unknown_tools_and_wrong_arguments_are_refused(run, request_):
 
 
 def test_the_agent_stops_after_the_step_limit(run):
-    request = tool_call("get_order", order_id="ORD-1001", email="aarav@example.com")
+    request = tool_call("get_order", order_id="ORD-1001")
     (text, steps), client = run(*[request] * MAX_STEPS)
     assert text == OUT_OF_STEPS
     assert len(client.calls) == len(steps) == MAX_STEPS

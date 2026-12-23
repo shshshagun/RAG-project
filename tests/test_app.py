@@ -11,7 +11,7 @@ APP = str(Path(__file__).parent.parent / "app.py")
 
 
 class FakeGraph:
-    def ask(self, text, conversation_id, on_step=None):
+    def ask(self, text, conversation_id, email=None, on_step=None):
         source = {"number": 1, "file": "returns.md", "section": "Return window", "text": ""}
         return {"text": f"Reply to: {text}", "sources": [source], "steps": ["Searched"]}
 
@@ -35,8 +35,11 @@ def chat(monkeypatch):
     return AppTest.from_file(APP, default_timeout=20).run()
 
 
-def open_app(page=None):
-    at = AppTest.from_file(APP, default_timeout=20).run()
+def open_app(page=None, demo=None):
+    at = AppTest.from_file(APP, default_timeout=20)
+    if demo:
+        at.session_state["demo_customer"] = f"{demo}@example.com"
+    at.run()
     return at.switch_page(page).run() if page else at
 
 
@@ -72,54 +75,75 @@ def test_a_suggestion_is_asked_once(chat):
 
 
 def test_a_demo_order_can_be_picked_and_the_chat_restarted(chat):
+    chat.session_state["demo_customer"] = "aarav@example.com"
+    chat.run()
     chat.button(key="track_ORD-1001").click().run()
-    asked = chat.session_state["messages"][0]["text"]
-    assert "ORD-1001" in asked and "aarav@example.com" in asked
+    assert "ORD-1001" in chat.session_state["messages"][0]["text"]
     first = chat.session_state["conversation_id"]
-    chat.sidebar.button[0].click().run()
+    next(b for b in chat.sidebar.button if b.label == "New chat").click().run()
     assert chat.session_state["messages"] == []
     assert chat.session_state["conversation_id"] != first
 
 
 def test_an_order_can_be_placed_from_the_shop():
-    at = open_app("app_pages/shop.py")
+    at = open_app("app_pages/shop.py", demo="aarav")
     at.button(key="add_5").click().run()
     at.button(key="shop_more_5").click().run()
     at.button(key="open_cart").click().run()
-    assert not at.exception
-    at.text_input[0].set_value("Asha")
-    at.text_input[1].set_value("asha@example.com")
-    at.form_submit_button[0].click().run()
+    at.button(key="place_order").click().run()
     assert not at.exception
     order = services.store().order(1031)
     assert (order["total"], order["status"]) == (798_00, "awaiting_payment")
-    assert at.session_state["open_order"] == ("ORD-1031", "asha@example.com")
+    assert order["email"] == "aarav@example.com"
+    assert at.session_state["open_order"] == "ORD-1031"
 
 
-def test_checkout_needs_a_valid_email():
+def test_checkout_needs_a_sign_in():
     at = open_app("app_pages/shop.py")
     at.button(key="add_1").click().run()
+    assert at.button(key="sign_in_shop")
     at.button(key="open_cart").click().run()
-    at.text_input[0].set_value("Asha")
-    at.text_input[1].set_value("not an email")
-    at.form_submit_button[0].click().run()
-    assert "valid email" in at.error[0].value
-    assert services.store().order(1031) is None
+    assert "place_order" not in [button.key for button in at.button]
 
 
-def test_an_order_stays_hidden_for_the_wrong_email():
+def test_a_visitor_can_sign_in_as_a_demo_customer_and_out_again():
     at = open_app("app_pages/orders.py")
-    at.text_input[0].set_value("ORD-1001")
-    at.text_input[1].set_value("diya@example.com")
-    at.form_submit_button[0].click().run()
-    assert "No order matches" in at.error[0].value
+    assert "open_ORD-1001" not in [button.key for button in at.button]
+    at.button(key="sign_in_orders").click().run()
+    at.button(key="use_demo").click().run()
+    assert not at.exception
+    assert at.button(key="open_ORD-1001")
+    at.button(key="customer_sign_out").click().run()
+    assert "open_ORD-1001" not in [button.key for button in at.button]
+
+
+@pytest.mark.parametrize(("verified", "shown"), [(True, True), (False, False)])
+def test_a_google_customer_needs_a_verified_email(monkeypatch, verified, shown):
+    account = {
+        "is_logged_in": True,
+        "name": "Asha",
+        "email": "Asha@example.org",
+        "email_verified": verified,
+    }
+    monkeypatch.setattr("customer.google_account", lambda: account)
+    services.store().create_order("Asha", "asha@example.org", {1: 1})
+    at = open_app("app_pages/orders.py")
+    assert not at.exception
+    assert ("open_ORD-1031" in [button.key for button in at.button]) is shown
+
+
+def test_another_customers_order_stays_hidden():
+    at = open_app("app_pages/orders.py", demo="diya")
+    at.session_state["open_order"] = "ORD-1001"
+    at.run()
     assert not at.subheader
+    assert "open_ORD-1001" not in [button.key for button in at.button]
 
 
 def test_an_order_can_be_paid(monkeypatch):
     razorpay = FakeRazorpay()
     monkeypatch.setattr("services.razorpay_client", lambda: razorpay)
-    at = open_app("app_pages/orders.py")
+    at = open_app("app_pages/orders.py", demo="meera")
     at.button(key="open_ORD-1004").click().run()
     assert at.link_button[0].value == "Pay Rs 699"
     at.button(key="refresh_payment").click().run()
@@ -134,7 +158,7 @@ def test_a_failed_payment_link_can_be_tried_again(monkeypatch):
     razorpay = FakeRazorpay()
     monkeypatch.setattr("services.razorpay_client", lambda: razorpay)
     razorpay.payment_link = None  # Razorpay cannot be reached
-    at = open_app("app_pages/orders.py")
+    at = open_app("app_pages/orders.py", demo="meera")
     at.button(key="open_ORD-1004").click().run()
     assert "could not be reached" in at.error[0].value
     razorpay.payment_link = razorpay
@@ -161,9 +185,20 @@ def test_the_order_opens_after_paying(monkeypatch):
     at = come_back_from_razorpay(monkeypatch)
     assert not at.exception
     assert "Payment received" in at.success[0].value
+    assert at.session_state["demo_customer"] == "meera@example.com"
     assert at.subheader[0].value == "ORD-1004"
     assert services.store().order(1004)["status"] == "confirmed"
     assert not at.query_params
+
+
+def test_a_payment_does_not_open_another_customers_order(monkeypatch):
+    monkeypatch.setattr(
+        "customer.google_account",
+        lambda: {"is_logged_in": True, "email": "asha@example.org", "email_verified": True},
+    )
+    at = come_back_from_razorpay(monkeypatch)
+    assert not at.exception
+    assert not at.subheader
 
 
 def test_a_faked_return_from_razorpay_shows_no_order(monkeypatch):
@@ -174,7 +209,7 @@ def test_a_faked_return_from_razorpay_shows_no_order(monkeypatch):
 
 
 def test_a_customer_can_ask_for_a_refund():
-    at = open_app("app_pages/orders.py")
+    at = open_app("app_pages/orders.py", demo="aarav")
     at.button(key="open_ORD-1001").click().run()
     at.button(key="ask_refund").click().run()
     at.text_area[0].set_value("Too big").run()
@@ -184,7 +219,7 @@ def test_a_customer_can_ask_for_a_refund():
 
 
 def test_the_refund_button_explains_why_it_is_off():
-    at = open_app("app_pages/orders.py")
+    at = open_app("app_pages/orders.py", demo="diya")
     at.button(key="open_ORD-1002").click().run()
     assert at.button(key="ask_refund").disabled
     assert any("return period has ended" in caption.value for caption in at.caption)

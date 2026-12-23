@@ -8,7 +8,8 @@ All products, customers and orders are made up. Payments use **test mode only**,
 
 - **Chat:** answers with sources, shows each step it took, and says "I don't know" when the documents don't have the answer
 - **Shop:** product filters, a cart and mock orders
-- **Your order:** order progress, test payment and refund requests
+- **Sign-in:** a Google account, or a demo customer to try it without one
+- **Your orders:** order progress, test payment and refund requests
 - **Team:** a password-protected page to approve or reject refunds
 
 ## How it works
@@ -48,7 +49,7 @@ flowchart TD
 - Amounts always come from the database, never from the model or the customer.
 - The model can ask for a refund, but it has no tool that sends one.
 - The database allows one refund per order, and retries cannot refund twice.
-- Order details need the order ID and the matching email.
+- Customers see only their own orders. The email comes from the sign-in, never from the model or the message.
 - Card numbers and attempts to change the assistant's rules are stopped before they reach the model.
 
 ## Run it
@@ -76,6 +77,12 @@ streamlit run app.py
 | `APP_URL` | Returning to the app after a payment. Use your live link when the app is online |
 | `GEMINI_MODEL` | Optional. Default: `gemini-3.5-flash-lite` |
 | `MAX_DISTANCE` | Optional. How close a document must be to count. Default: `0.5` |
+
+**Google sign-in (optional).** Without it, visitors can still use the demo customers.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/auth/clients), create an OAuth client of the type **Web application**.
+2. Add `http://localhost:8501/oauth2callback` as an authorized redirect URI. Add the same address with your live link when the app is online.
+3. Copy only the `[auth]` part of `.streamlit/secrets.toml.example` into `.streamlit/secrets.toml`. Fill in the client ID, the client secret, the local redirect address and a long random `cookie_secret`.
 
 Pages that miss a setting explain what to add. The rest of the app keeps working.
 

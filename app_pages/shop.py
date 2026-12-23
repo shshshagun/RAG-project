@@ -1,10 +1,9 @@
 """Browse the made-up store and place a mock order."""
 
-import re
-
 import streamlit as st
 
 import services
+from customer import current_customer, sign_in_button
 from database import FREE_SHIPPING_ABOVE, shipping_for
 from tools import rupees
 
@@ -64,18 +63,16 @@ def show_cart():
         },
         border="horizontal",
     )
-    with st.form("checkout"):
-        st.caption("This is a demo store. Use a made-up name and email.")
-        name = st.text_input("Name", max_chars=60)
-        email = st.text_input("Email", max_chars=100, placeholder="asha@example.com")
-        if st.form_submit_button("Place order", type="primary", width="stretch"):
-            if not name.strip() or not re.fullmatch(r"[^@\s]+@[^@\s]+\.\w+", email.strip()):
-                st.error("Enter a name and a valid email address.")
-            else:
-                order = services.store().create_order(name, email, cart)
-                cart.clear()
-                st.session_state.open_order = (order["id"], order["email"])
-                st.switch_page("app_pages/orders.py")
+    customer = current_customer()
+    if customer is None:
+        st.caption("Close the cart and sign in to place your order.")
+        return
+    st.caption(f"This is a demo store. The order is saved for {customer.name}.")
+    if st.button("Place order", type="primary", width="stretch", key="place_order"):
+        order = services.store().create_order(customer.name, customer.email, cart)
+        cart.clear()
+        st.session_state.open_order = order["id"]
+        st.switch_page("app_pages/orders.py")
 
 
 with st.container(horizontal=True, vertical_alignment="bottom"):
@@ -92,6 +89,11 @@ st.caption(
     f"Mock products, paid in Razorpay test mode. "
     f"Free shipping above {rupees(FREE_SHIPPING_ABOVE)}."
 )
+
+if cart and current_customer() is None:
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown("Sign in to place your order.", width="content")
+        sign_in_button("shop")
 
 categories = sorted({product["category"] for product in products.values()})
 chosen = st.pills("Category", categories, selection_mode="multi", key="categories")

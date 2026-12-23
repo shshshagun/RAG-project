@@ -20,24 +20,26 @@ Read the conversation and classify the customer's last message:
 - refund: the customer wants to return or cancel an order or get money back
 - other: anything that is not about this store
 
-If the message continues the previous topic, for example it only gives an email
-address or an order ID, keep the previous route: {previous}.
+If the message continues the previous topic, for example it only gives an order
+ID or a reason, keep the previous route: {previous}.
 
 Also rewrite the last message as one question that makes sense on its own.
 """
 
 ORDER_INSTRUCTIONS = """You are the order agent for an online store.
-Use the tools to help with the customer's own order.
-Every order tool needs both the order ID and the email address used for the order.
-If one is missing, ask for it. Never guess either of them.
+The customer is signed in, and the tools only see that customer's orders.
+Never ask for an email address. If the order ID is missing, use list_orders to find it.
+If more than one order could be meant, ask which one. Never guess an order ID.
 If a tool returns an error, explain it plainly.
 Only state facts that a tool returned, and copy payment links exactly. Keep replies short and friendly.
 """
 
 REFUND_INSTRUCTIONS = """You are the refund agent for an online store.
-You need the order ID, the email address used for the order and a short reason.
-If one is missing, ask for it. Never guess any of them.
-Once you have all three, use draft_refund. It checks the store's rules for you.
+The customer is signed in, and the tools only see that customer's orders.
+You need the order ID and a short reason. If the order ID is missing, use list_orders to
+find it. If more than one order could be meant, ask which one. If the reason is missing,
+ask for it. Never guess either of them, and never ask for an email address.
+Once you have both, use draft_refund. It checks the store's rules for you.
 You cannot approve or send a refund. A team member decides, so never promise one.
 If a tool returns an error, explain it plainly. Keep replies short and kind.
 """
@@ -47,9 +49,12 @@ HELP_REPLY = (
     "What would you like to know?"
 )
 
+SIGN_IN_REPLY = "Please sign in first, so I can find your orders."
+
 
 class ChatState(TypedDict, total=False):
     messages: Annotated[list, operator.add]  # Remembered for the whole conversation
+    email: str | None  # The signed-in customer. Set by the app, not by the model.
     route: str
     question: str
     sources: list
@@ -80,9 +85,10 @@ class SupportGraph:
         self.tools = tools
         self.graph = self._build()
 
-    def ask(self, text, conversation_id, on_step=None):
+    def ask(self, text, conversation_id, email=None, on_step=None):
         """Send one message and return the reply with its sources and steps.
 
+        email is the signed-in customer's address, or None.
         on_step is called with each finished step, so the screen can show progress.
         """
         thread = {"configurable": {"thread_id": conversation_id}}
@@ -96,6 +102,7 @@ class SupportGraph:
         for state in self.graph.stream(
             {
                 "messages": [{"role": "user", "text": text}],
+                "email": email,
                 "sources": [],
                 "steps": [],
             },
@@ -169,14 +176,20 @@ class SupportGraph:
         }
 
     def order_agent(self, state):
-        return self._specialist(state, ORDER_INSTRUCTIONS, self.tools.order_tools())
+        return self._specialist(state, ORDER_INSTRUCTIONS, self.tools.order_tools)
 
     def refund_agent(self, state):
-        return self._specialist(state, REFUND_INSTRUCTIONS, self.tools.refund_tools())
+        return self._specialist(state, REFUND_INSTRUCTIONS, self.tools.refund_tools)
 
-    def _specialist(self, state, instructions, tools):
+    def _specialist(self, state, instructions, tools_for):
+        if not state["email"]:
+            return {"messages": [{"role": "assistant", "text": SIGN_IN_REPLY}]}
         text, used = run_agent(
-            self.client, self.model, instructions, as_contents(state["messages"]), tools
+            self.client,
+            self.model,
+            instructions,
+            as_contents(state["messages"]),
+            tools_for(state["email"]),
         )
         return {
             "messages": [{"role": "assistant", "text": text}],

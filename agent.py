@@ -61,7 +61,7 @@ def run_tool(tool, arguments):
     allowed = tool.parameters["properties"]
     missing = [name for name in tool.parameters["required"] if not arguments.get(name)]
     if missing or set(arguments) - set(allowed):
-        return {"error": f"This tool needs exactly: {', '.join(allowed)}."}
+        return {"error": f"This tool needs exactly: {', '.join(allowed) or 'nothing'}."}
     try:
         return tool.run(**arguments)
     except StoreError as error:

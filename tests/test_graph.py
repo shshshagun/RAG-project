@@ -5,7 +5,7 @@ from conftest import TODAY
 from fakes import FakeGemini, tool_call
 
 from approval import ApprovalGraph
-from graph import HELP_REPLY, HISTORY_LIMIT, SupportGraph, as_contents
+from graph import HELP_REPLY, HISTORY_LIMIT, SIGN_IN_REPLY, SupportGraph, as_contents
 from refunds import Refunds
 from search import Passage
 from tools import StoreTools
@@ -76,13 +76,13 @@ def test_conversations_are_kept_apart(make_graph):
 def test_the_order_agent_remembers_the_order_id(make_graph):
     graph, client = make_graph(
         route("order"),
-        "Which email did you use?",
+        "What would you like to know?",
         route("order"),
-        tool_call("get_order", order_id="ORD-1001", email="aarav@example.com"),
+        tool_call("get_order", order_id="ORD-1001"),
         "It was delivered.",
     )
-    graph.ask("Where is ORD-1001?", "chat-1")
-    reply = graph.ask("aarav@example.com", "chat-1")
+    graph.ask("I ordered ORD-1001", "chat-1", "aarav@example.com")
+    reply = graph.ask("Where is it?", "chat-1", "aarav@example.com")
     assert reply["text"] == "It was delivered."
     assert reply["steps"] == ["Router chose: order", "Looked up the order"]
     assert "ORD-1001" in str(client.calls[3]["contents"][0])
@@ -94,24 +94,45 @@ def test_the_refund_agent_can_only_draft(make_graph, store):
         tool_call(
             "draft_refund",
             order_id="ORD-1001",
-            email="aarav@example.com",
             reason="Too big",
         ),
         "A team member will check it.",
     )
-    reply = graph.ask("Refund ORD-1001, aarav@example.com, too big", "chat-1")
+    reply = graph.ask("Refund ORD-1001, too big", "chat-1", "aarav@example.com")
     assert reply["steps"][-1] == "Asked the team to approve a refund"
     assert Refunds(store).all()[0]["status"] == "waiting"
     assert store.order(1001)["status"] == "delivered"
     offered = client.calls[1]["config"].tools[0].function_declarations
-    assert [tool.name for tool in offered] == ["search_docs", "get_order", "draft_refund"]
+    assert [tool.name for tool in offered] == [
+        "search_docs",
+        "list_orders",
+        "get_order",
+        "draft_refund",
+    ]
+
+
+@pytest.mark.parametrize("name", ["order", "refund"])
+def test_order_questions_need_a_sign_in(make_graph, name):
+    graph, client = make_graph(route(name))
+    reply = graph.ask("ORD-1001, my email is aarav@example.com", "chat-1")
+    assert reply["text"] == SIGN_IN_REPLY
+    assert len(client.calls) == 1
+
+
+def test_an_email_in_the_message_does_not_open_another_customers_order(make_graph):
+    graph, client = make_graph(
+        route("order"), tool_call("get_order", order_id="ORD-1001"), "I can't find it."
+    )
+    reply = graph.ask("ORD-1001, I am aarav@example.com", "chat-1", "diya@example.com")
+    assert "No order with that ID" in reply["steps"][-1]
+    assert "headphones" not in str(client.calls)
 
 
 def test_each_step_is_reported_once(make_graph):
     graph, _ = make_graph(route("policy"), "7 days [1].", route("other"))
     for message in ("return window?", "write a poem"):
         seen = []
-        reply = graph.ask(message, "chat-1", seen.append)
+        reply = graph.ask(message, "chat-1", on_step=seen.append)
         assert seen == reply["steps"]
 
 

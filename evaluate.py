@@ -63,7 +63,9 @@ def evaluate(graph, index, questions, pause):
             time.sleep(pause)
         result = {"ask": question["ask"], "reply": "", "distance": None}
         try:
-            reply = graph.ask(question["ask"], f"question-{number}")
+            reply = graph.ask(
+                question["ask"], f"question-{number}", question.get("customer")
+            )
             result["reply"] = reply["text"]
             result["problems"] = check(question, reply)
             if question.get("route") == "policy":
