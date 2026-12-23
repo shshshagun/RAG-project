@@ -142,7 +142,7 @@ refunded = [r for r in finished if r["status"] == "refunded"]
 in_refund = {refund["order_number"] for refund in open_requests}
 to_ship = [o for o in services.store().orders_to_ship() if o["number"] not in in_refund]
 
-with st.grid(4, min_column_width=130):
+with st.grid(4, min_column_width=200):
     st.metric("To decide", len(open_requests), border=True)
     st.metric("To ship", len(to_ship), border=True)
     st.metric("Refunded", len(refunded), border=True)
