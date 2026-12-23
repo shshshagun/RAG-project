@@ -1,6 +1,8 @@
 """Creates the shared clients once and reuses them on every screen."""
 
+import json
 import os
+from pathlib import Path
 
 import chromadb
 import streamlit as st
@@ -16,6 +18,12 @@ from search import DocumentIndex
 from tools import StoreTools
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
+RESULTS = Path(__file__).parent / "evals" / "results.json"
+
+
+def evaluation_results():
+    """What evaluate.py saved, or None if it has not been run."""
+    return json.loads(RESULTS.read_text(encoding="utf-8")) if RESULTS.exists() else None
 
 
 def gemini_model():
