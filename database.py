@@ -11,6 +11,7 @@ from demo_data import CUSTOMERS, PRODUCTS, demo_orders
 
 FREE_SHIPPING_ABOVE = 499_00
 SHIPPING_CHARGE = 49_00
+FIRST_ORDER = 1001
 
 # Raise this when the tables change. Older demo databases are then rebuilt.
 SCHEMA_VERSION = 3
@@ -196,6 +197,26 @@ class Store:
                 (payment_id, number),
             )
 
+    def refresh_demo_dates(self, today=None):
+        """Move the demo orders forward, so "delivered 3 days ago" stays true."""
+        delivered = date.fromisoformat(self.order(FIRST_ORDER)["delivered_on"])
+        days = ((today or date.today()) - delivered).days - 3
+        if days <= 0:
+            return
+        with self.connect() as db:
+            db.execute(
+                "UPDATE orders SET ordered_on = date(ordered_on, :move), "
+                "delivered_on = date(delivered_on, :move) "
+                # The last condition stops two visitors moving the dates twice.
+                "WHERE number < :first + 30 AND (SELECT delivered_on FROM orders "
+                "WHERE number = :first) = :delivered",
+                {
+                    "move": f"+{days} days",
+                    "first": FIRST_ORDER,
+                    "delivered": delivered.isoformat(),
+                },
+            )
+
     def reset(self, today=None):
         """Delete everything and put the demo data back."""
         with self.connect() as db:
@@ -209,9 +230,11 @@ class Store:
             db.executemany(
                 "INSERT INTO customers (id, name, email) VALUES (?, ?, ?)", CUSTOMERS
             )
-            # Makes the first order number 1001.
             db.execute("DELETE FROM sqlite_sequence")
-            db.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('orders', 1000)")
+            db.execute(
+                "INSERT INTO sqlite_sequence (name, seq) VALUES ('orders', ?)",
+                (FIRST_ORDER - 1,),
+            )
             for order in demo_orders(today or date.today()):
                 self._insert_order(db, *order)
             db.execute(

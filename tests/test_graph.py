@@ -5,7 +5,7 @@ from conftest import TODAY
 from fakes import FakeGemini, tool_call
 
 from approval import ApprovalGraph
-from graph import HELP_REPLY, SupportGraph
+from graph import HELP_REPLY, HISTORY_LIMIT, SupportGraph, as_contents
 from refunds import Refunds
 from search import Passage
 from tools import StoreTools
@@ -122,3 +122,10 @@ def test_blocked_messages_never_reach_the_model(make_graph):
     assert client.calls == []
     graph.ask("hello", "chat-1")
     assert "4111" not in str(client.calls)
+
+
+def test_long_history_is_cut_and_starts_with_the_customer():
+    roles = ["user", "assistant"] * 8 + ["user"]
+    contents = as_contents([{"role": role, "text": "hi"} for role in roles])
+    assert len(contents) <= HISTORY_LIMIT
+    assert (contents[0]["role"], contents[-1]["role"]) == ("user", "user")

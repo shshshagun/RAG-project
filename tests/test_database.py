@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 import pytest
+from conftest import TODAY
 
 from database import Store, order_number
 
@@ -47,3 +50,14 @@ def test_bad_order_ids_are_ignored(store, text):
 def test_an_order_is_hidden_when_the_email_does_not_match(store):
     assert store.order_for_customer("ORD-1001", " Aarav@Example.com ")["id"] == "ORD-1001"
     assert store.order_for_customer("ORD-1001", "diya@example.com") is None
+
+
+def test_demo_dates_stay_fresh(store):
+    new = store.create_order("Asha", "asha@example.com", {1: 1}, TODAY)
+    later = TODAY + timedelta(days=40)
+    for _ in range(2):
+        store.refresh_demo_dates(later)
+        assert store.order(1001)["delivered_on"] == (later - timedelta(3)).isoformat()
+        assert store.order(1002)["delivered_on"] == (later - timedelta(20)).isoformat()
+    assert store.order(1003)["delivered_on"] is None
+    assert store.order(new["number"])["ordered_on"] == TODAY.isoformat()
