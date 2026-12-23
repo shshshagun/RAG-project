@@ -5,7 +5,7 @@
 - Items must be unused and in their original packaging.
 
 ## Items that cannot be returned
-- Innerwear, perishable goods and gift cards cannot be returned.
+- Innerwear (including socks), perishable goods and gift cards cannot be returned.
 
 ## Refund approval
 - Every return is checked and approved by a member of our team before any money is sent.
