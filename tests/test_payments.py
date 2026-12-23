@@ -72,3 +72,40 @@ def test_an_expired_link_is_replaced(store, payments, razorpay):
 
 def test_an_order_without_a_link_is_left_alone(store, payments):
     assert payments.check(store.order(1004))["status"] == "awaiting_payment"
+
+
+def test_razorpay_is_told_where_to_send_the_customer_back(store, razorpay):
+    Payments(store, razorpay).payment_link(store.order(1004))
+    assert "callback_url" not in razorpay.links["plink_1"]
+    store.clear_payment_link(1004, "plink_1")
+    Payments(store, razorpay, "https://example.com/orders").payment_link(store.order(1004))
+    link = razorpay.links["plink_2"]
+    assert (link["callback_url"], link["callback_method"]) == (
+        "https://example.com/orders",
+        "get",
+    )
+
+
+def test_coming_back_after_paying_confirms_the_order(store, payments, razorpay):
+    payments.payment_link(store.order(1004))
+    razorpay.pay("plink_1")
+    order = payments.returned(razorpay.return_params("plink_1"))
+    assert (order["id"], order["status"]) == ("ORD-1004", "confirmed")
+
+
+@pytest.mark.parametrize("name", ["razorpay_payment_link_id", "razorpay_signature"])
+def test_a_changed_return_address_is_refused(store, payments, razorpay, name):
+    payments.payment_link(store.order(1004))
+    razorpay.pay("plink_1")
+    params = razorpay.return_params("plink_1")
+    assert payments.returned({**params, name: "something-else"}) is None
+    params.pop(name)
+    assert payments.returned(params) is None
+    assert store.order(1004)["status"] == "awaiting_payment"
+
+
+def test_a_signed_return_still_needs_the_full_payment(store, payments, razorpay):
+    payments.payment_link(store.order(1004))
+    razorpay.pay("plink_1", amount=100)
+    order = payments.returned(razorpay.return_params("plink_1"))
+    assert order["status"] == "awaiting_payment"

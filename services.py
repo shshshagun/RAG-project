@@ -39,7 +39,8 @@ def razorpay_client():
 
 @st.cache_resource(show_spinner=False)
 def payments():
-    return Payments(store(), razorpay_client())
+    app_url = (os.getenv("APP_URL") or "").rstrip("/")
+    return Payments(store(), razorpay_client(), f"{app_url}/orders" if app_url else None)
 
 
 @st.cache_resource(show_spinner=False)

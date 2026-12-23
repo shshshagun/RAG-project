@@ -170,6 +170,14 @@ class Store:
             return found
         return None
 
+    def order_for_link(self, link_id):
+        """Return the order that a payment link belongs to, or None."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT number FROM orders WHERE payment_link_id = ?", (link_id,)
+            ).fetchone()
+        return self.order(row["number"]) if row else None
+
     def save_payment_link(self, number, link_id, url):
         """Keep the first link if two were created at the same moment."""
         with self.connect() as db:

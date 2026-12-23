@@ -19,7 +19,8 @@ class FakeGraph:
 @pytest.fixture(autouse=True)
 def settings(monkeypatch, tmp_path):
     """Give every test its own database, and no real keys even if .env has some."""
-    for name in ("GEMINI_API_KEY", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "TEAM_PASSWORD"):
+    keys = ("GEMINI_API_KEY", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "TEAM_PASSWORD")
+    for name in (*keys, "APP_URL"):
         monkeypatch.setenv(name, "")
     monkeypatch.setenv("STORE_DB", str(tmp_path / "app.db"))
     st.cache_resource.clear()
@@ -127,6 +128,36 @@ def test_an_order_can_be_paid(monkeypatch):
     at.button(key="refresh_payment").click().run()
     assert not at.exception
     assert services.store().order(1004)["status"] == "confirmed"
+
+
+def come_back_from_razorpay(monkeypatch, **changes):
+    """Pay for ORD-1004, then open the web address that Razorpay sends people to."""
+    razorpay = FakeRazorpay()
+    monkeypatch.setattr("services.razorpay_client", lambda: razorpay)
+    monkeypatch.setenv("APP_URL", "https://example.com/")
+    services.payments().payment_link(services.store().order(1004))
+    assert razorpay.links["plink_1"]["callback_url"] == "https://example.com/orders"
+    razorpay.pay("plink_1")
+    at = AppTest.from_file(APP, default_timeout=20).run()
+    for name, value in {**razorpay.return_params("plink_1"), **changes}.items():
+        at.query_params[name] = value
+    return at.switch_page("app_pages/orders.py").run()
+
+
+def test_the_order_opens_after_paying(monkeypatch):
+    at = come_back_from_razorpay(monkeypatch)
+    assert not at.exception
+    assert "Payment received" in at.success[0].value
+    assert at.subheader[0].value == "ORD-1004"
+    assert services.store().order(1004)["status"] == "confirmed"
+    assert not at.query_params
+
+
+def test_a_faked_return_from_razorpay_shows_no_order(monkeypatch):
+    at = come_back_from_razorpay(monkeypatch, razorpay_signature="made-up")
+    assert "could not match" in at.error[0].value
+    assert "ORD-1004" not in [heading.value for heading in at.subheader]
+    assert services.store().order(1004)["status"] == "awaiting_payment"
 
 
 def test_a_customer_can_ask_for_a_refund():

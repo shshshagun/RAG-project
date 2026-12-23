@@ -126,7 +126,28 @@ def show_order(order):
             show_refund(order)
 
 
+def welcome_back():
+    """Open the order of a customer whom Razorpay sent back after paying."""
+    try:
+        order = services.payments().returned(st.query_params.to_dict())
+    except StoreError as error:
+        st.error(str(error))
+        return
+    st.query_params.clear()
+    if order is None:
+        st.error("We could not match that payment. Look up your order to check it.")
+        return
+    open_order(order["id"], order["email"])
+    if order["status"] == "awaiting_payment":
+        st.info("Razorpay has not confirmed the payment yet. Press I have paid in a moment.")
+    else:
+        st.success("Payment received. Thank you!", icon=":material/check_circle:")
+
+
 st.title("Your order")
+
+if "razorpay_payment_link_id" in st.query_params:
+    welcome_back()
 
 if "open_order" in st.session_state:
     found = services.store().order_for_customer(*st.session_state.open_order)
