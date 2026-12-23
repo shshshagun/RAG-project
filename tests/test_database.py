@@ -6,12 +6,12 @@ from conftest import TODAY
 from database import Store, order_number
 
 
-def test_demo_data_is_created_once(store):
+def test_demo_data_is_created_once(store, target):
     assert len(store.products()) == 10
     assert store.order(1030)["id"] == "ORD-1030"
     assert store.order(1031) is None
     store.create_order("Asha", "asha@example.com", {1: 1})
-    assert Store(store.path).order(1031)["customer"] == "Asha"
+    assert Store(target).order(1031)["customer"] == "Asha"
 
 
 def test_every_demo_example_exists(store):

@@ -17,12 +17,12 @@ class FakeGraph:
 
 
 @pytest.fixture(autouse=True)
-def settings(monkeypatch, tmp_path):
+def settings(monkeypatch, target):
     """Give every test its own database, and no real keys even if .env has some."""
     keys = ("GEMINI_API_KEY", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "TEAM_PASSWORD")
     for name in (*keys, "APP_URL"):
         monkeypatch.setenv(name, "")
-    monkeypatch.setenv("STORE_DB", str(tmp_path / "app.db"))
+    monkeypatch.setenv("DATABASE_URL", target)
     st.cache_resource.clear()
     yield
     st.cache_resource.clear()
@@ -41,6 +41,15 @@ def open_app(page=None, demo=None):
         at.session_state["demo_customer"] = f"{demo}@example.com"
     at.run()
     return at.switch_page(page).run() if page else at
+
+
+def test_an_unreachable_database_is_explained(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:secret-word@127.0.0.1:1/shop")
+    monkeypatch.setattr("connections.WAIT", 1)
+    at = open_app()
+    assert not at.exception
+    assert "database could not be reached" in at.error[0].value
+    assert "secret-word" not in str(at)
 
 
 def test_the_chat_explains_a_missing_key():

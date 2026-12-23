@@ -23,7 +23,7 @@ flowchart TD
     R -->|order| O[Order agent] --> T[Order and payment tools]
     R -->|refund| F[Refund agent] --> D[Draft refund]
     R -->|other| H[Fixed reply]
-    T --> S[(SQLite)]
+    T --> S[(Postgres or SQLite)]
     T --> Z[Razorpay test mode]
     D --> A{A person approves?}
     A -->|yes| X[Send refund] --> Z
@@ -41,7 +41,7 @@ flowchart TD
 | Guardrails | `guardrails.py` checks every message before the model sees it |
 | Evaluation | `evaluate.py` scores the assistant on 25 questions |
 
-**Built with:** Python 3.11, Gemini API, ChromaDB, LangChain text splitters, LangGraph, SQLite, Razorpay, Streamlit, pytest and GitHub Actions.
+**Built with:** Python 3.11, Gemini API, ChromaDB, LangChain text splitters, LangGraph, Postgres, SQLite, Razorpay, Streamlit, pytest and GitHub Actions.
 
 ## Safety rules
 
@@ -75,6 +75,7 @@ streamlit run app.py
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Test payments and their refunds |
 | `TEAM_PASSWORD` | The Team page |
 | `APP_URL` | Returning to the app after a payment. Use your live link when the app is online |
+| `DATABASE_URL` | Optional. A Postgres address, used for the live app. Without it, the app uses a local SQLite file |
 | `GEMINI_MODEL` | Optional. Default: `gemini-3.5-flash-lite` |
 | `MAX_DISTANCE` | Optional. How close a document must be to count. Default: `0.5` |
 
@@ -93,7 +94,9 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-The tests use stand-ins for Gemini and Razorpay, so they need no keys. They also run on every pull request.
+The tests use stand-ins for Gemini and Razorpay, so they need no keys. To run them on Postgres too, set `TEST_DATABASE_URL` to an **empty test database**, because the tests delete everything in it.
+
+GitHub runs them on both databases for every pull request.
 
 ## Evaluation
 
@@ -107,10 +110,11 @@ This asks the real assistant 25 questions and checks the route, the source, the 
 
 ## Put it online
 
-1. Sign in to [Streamlit Community Cloud](https://share.streamlit.io) with GitHub and create an app from this repository, with `app.py` as the main file and Python 3.11.
-2. In the app's **Secrets** box, paste the lines from `.streamlit/secrets.toml.example` and fill them in.
+1. Create a free Postgres database on [Neon](https://neon.com) and copy its connection string. A region in the US is closest to Streamlit's servers.
+2. Sign in to [Streamlit Community Cloud](https://share.streamlit.io) with GitHub and create an app from this repository, with `app.py` as the main file and Python 3.11.
+3. In the app's **Secrets** box, paste the lines from `.streamlit/secrets.toml.example` and fill them in.
 
-Free hosting can clear local files. The app then rebuilds its database and search index, so new demo orders disappear.
+The app creates its tables on the first start. Free hosting can clear local files, so orders and refunds are kept in Neon, and the search index is rebuilt from the documents.
 
 ## Limits
 
