@@ -61,6 +61,7 @@ def show_payment(order):
             url = payments.payment_link(order)
     except StoreError as error:
         st.error(str(error))
+        st.button("Try again", icon=":material/refresh:", key="retry_payment")
         return
     with st.container(horizontal=True):
         st.link_button(

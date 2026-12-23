@@ -7,7 +7,8 @@ from razorpay.errors import SignatureVerificationError
 
 from errors import StoreError
 
-TIMEOUT = 20  # seconds
+TIMEOUT = 10  # seconds
+ATTEMPTS = 3
 
 
 def make_client(key_id, key_secret):
@@ -16,7 +17,11 @@ def make_client(key_id, key_secret):
         return None
     if not key_id.startswith("rzp_test_"):
         raise StoreError("Only Razorpay test keys (rzp_test_...) are allowed.")
-    return razorpay.Client(auth=(key_id, key_secret))
+    client = razorpay.Client(auth=(key_id, key_secret), max_retries=ATTEMPTS)
+    # Try again after a dropped connection. This is safe: an order keeps only one
+    # payment link, and every try of a refund sends the same idempotency key.
+    client.enable_retry(True)
+    return client
 
 
 class Payments:

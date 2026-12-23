@@ -130,6 +130,19 @@ def test_an_order_can_be_paid(monkeypatch):
     assert services.store().order(1004)["status"] == "confirmed"
 
 
+def test_a_failed_payment_link_can_be_tried_again(monkeypatch):
+    razorpay = FakeRazorpay()
+    monkeypatch.setattr("services.razorpay_client", lambda: razorpay)
+    razorpay.payment_link = None  # Razorpay cannot be reached
+    at = open_app("app_pages/orders.py")
+    at.button(key="open_ORD-1004").click().run()
+    assert "could not be reached" in at.error[0].value
+    razorpay.payment_link = razorpay
+    at.button(key="retry_payment").click().run()
+    assert not at.error
+    assert at.link_button[0].value == "Pay Rs 699"
+
+
 def come_back_from_razorpay(monkeypatch, **changes):
     """Pay for ORD-1004, then open the web address that Razorpay sends people to."""
     razorpay = FakeRazorpay()

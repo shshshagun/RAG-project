@@ -1,8 +1,9 @@
 import pytest
+import requests
 from fakes import FakeRazorpay
 
 from errors import StoreError
-from payments import Payments, make_client
+from payments import ATTEMPTS, Payments, make_client
 
 
 @pytest.fixture
@@ -109,3 +110,44 @@ def test_a_signed_return_still_needs_the_full_payment(store, payments, razorpay)
     razorpay.pay("plink_1", amount=100)
     order = payments.returned(razorpay.return_params("plink_1"))
     assert order["status"] == "awaiting_payment"
+
+
+class DroppingSession:
+    """An internet connection that drops a few times before it works."""
+
+    def __init__(self, drops):
+        self.drops = drops
+        self.calls = 0
+
+    def post(self, url, **options):
+        self.calls += 1
+        if self.calls <= self.drops:
+            raise requests.ConnectionError("dropped")
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b'{"id": "plink_1", "short_url": "https://rzp.io/i/plink_1"}'
+        return response
+
+
+@pytest.fixture
+def dropping_payments(store, monkeypatch):
+    monkeypatch.setattr("razorpay.client.time.sleep", lambda seconds: None)
+
+    def build(drops):
+        client = make_client("rzp_test_example", "secret")
+        client.session = DroppingSession(drops)
+        return Payments(store, client)
+
+    return build
+
+
+def test_a_dropped_connection_is_tried_again(store, dropping_payments):
+    payments = dropping_payments(drops=ATTEMPTS - 1)
+    assert payments.payment_link(store.order(1004)).endswith("plink_1")
+
+
+def test_it_stops_after_a_few_dropped_connections(store, dropping_payments):
+    payments = dropping_payments(drops=100)
+    with pytest.raises(StoreError, match="could not be reached"):
+        payments.payment_link(store.order(1004))
+    assert payments.client.session.calls == ATTEMPTS
