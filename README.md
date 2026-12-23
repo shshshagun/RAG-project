@@ -1,5 +1,9 @@
 # ResolveAI
 
+[![Tests](https://github.com/shshshagun/ResolveAI/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/shshshagun/ResolveAI/actions/workflows/tests.yml)
+
+**Try it live: [resolveai-store.streamlit.app](https://resolveai-store.streamlit.app)**. Choose **Sign in**, then a demo customer, to shop, cancel an order or ask for a refund without an account. If the app is asleep, press the button to wake it and wait a minute.
+
 An AI support assistant for a made-up online store. It answers policy questions from the store's documents, looks up orders, fills a cart, takes mock orders in Razorpay test mode, and handles refunds: a new, unshipped order is refunded at once, and anything else waits for a person to approve it.
 
 All products, customers and orders are made up. Payments use **test mode only**, so no real money moves.
@@ -13,6 +17,7 @@ All products, customers and orders are made up. Payments use **test mode only**,
 - **Shop:** product filters, a cart and mock orders
 - **Sign-in:** a Google account, or a demo customer to try it without one
 - **Your orders:** order progress, test payment, refund requests and refund receipts
+- **Results:** the score on the evaluation questions, with every answer, including the wrong ones
 - **Team:** a password-protected page to mark orders as shipped, and to approve or reject refunds
 
 ## How it works
@@ -104,7 +109,7 @@ python -m pytest
 
 The tests use stand-ins for Gemini and Razorpay, so they need no keys. To run them on Postgres too, set `TEST_DATABASE_URL` to an **empty test database**, because the tests delete everything in it.
 
-GitHub runs them on both databases for every pull request.
+GitHub runs more than 190 tests on both databases for every pull request. They cover the refund rules, payments, sign-in, privacy between customers and every page.
 
 ## Evaluation
 
@@ -114,7 +119,14 @@ python evaluate.py
 
 This asks the real assistant 30 questions and checks the route, the source, the tools used and the answer. It takes several minutes because it pauses to stay within the free quota.
 
-**Score: not measured yet.** `MAX_DISTANCE` is also a starting value. The script prints the distances needed to tune it.
+**Score: 28 of 30**, measured on 24 December 2026 with `gemini-3.5-flash-lite`. The [Results page](https://resolveai-store.streamlit.app/results) shows every question and answer.
+
+The two that failed:
+
+- **"Can I send back socks I bought?"** The assistant said yes. The shop sells its socks as innerwear, which cannot be returned, but the returns document does not mention socks.
+- **"Add two cotton T-shirts to my cart."** The T-shirts were added, but the reply left out the total.
+
+Distance alone cannot tell which questions the documents answer: the furthest match for an answerable question was 0.366, and the closest match for an unanswerable one was 0.339. So `MAX_DISTANCE` stays loose at 0.5, and the model must also say when the passages do not hold the answer.
 
 ## Put it online
 
@@ -128,5 +140,5 @@ The app creates its tables on the first start. Free hosting can clear local file
 
 - Conversations are kept in memory and end when the app restarts.
 - Payment status updates when Razorpay sends the customer back or they press **I have paid**. There are no webhooks.
-- Shop orders stay "Confirmed" because there is no real delivery.
+- The team can mark an order as shipped, but not as delivered.
 - The Team page has one shared password. A real store would need separate accounts.
