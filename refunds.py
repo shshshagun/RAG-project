@@ -128,14 +128,22 @@ class Refunds:
 
     def for_order(self, number):
         """Return the newest refund request for an order, or None."""
+        return self.for_orders([number]).get(number)
+
+    def for_orders(self, numbers):
+        """Return {order number: newest refund request}, using one query."""
+        if not numbers:
+            return {}
+        marks = ", ".join("?" for _ in numbers)
         with self.store.connect() as db:
-            row = db.execute(
+            rows = db.execute(
                 # An order has at most one request that was not rejected: the newest.
-                "SELECT * FROM refunds WHERE order_number = ? "
-                "ORDER BY CASE WHEN status = 'rejected' THEN 1 ELSE 0 END, created_at DESC",
-                (number,),
-            ).fetchone()
-        return dict(row) if row else None
+                # It comes last here, so it replaces the older ones below.
+                f"SELECT * FROM refunds WHERE order_number IN ({marks}) "
+                "ORDER BY CASE WHEN status = 'rejected' THEN 0 ELSE 1 END, created_at",
+                tuple(numbers),
+            ).fetchall()
+        return {row["order_number"]: dict(row) for row in rows}
 
     def all(self):
         with self.store.connect() as db:

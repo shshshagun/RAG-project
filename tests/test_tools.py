@@ -3,6 +3,7 @@ from fakes import FakeRazorpay
 
 from errors import StoreError
 from payments import Payments
+from refunds import Refunds
 from search import Passage
 from tools import NOT_FOUND, StoreTools, rupees
 
@@ -15,7 +16,7 @@ class FakeIndex:
 @pytest.fixture
 def tools(store):
     payments = Payments(store, FakeRazorpay())
-    return StoreTools(store, FakeIndex(), payments, refunds=None, approvals=None)
+    return StoreTools(store, FakeIndex(), payments, Refunds(store), approvals=None)
 
 
 def test_get_order_returns_a_summary_without_the_email(tools):
@@ -48,6 +49,28 @@ def test_a_customer_sees_only_their_own_orders(tools):
     orders = tools.list_orders("kabir@example.com")["orders"]
     assert [order["order_id"] for order in orders] == ["ORD-1023", "ORD-1003"]
     assert tools.list_orders("nobody@example.com") == {"orders": []}
+
+
+def test_the_chat_sees_what_happened_to_a_refund_request(tools):
+    email = "kabir@example.com"
+    order = tools.store.order(1003)
+    assert "refund_request" not in tools.get_order("ORD-1003", email)
+
+    def shown():
+        listed = {row["order_id"]: row for row in tools.list_orders(email)["orders"]}
+        assert "refund_request" not in listed["ORD-1023"]
+        found = tools.get_order("ORD-1003", email)
+        assert found["refund_request"] == listed["ORD-1003"]["refund_request"]
+        return found["status"], found["refund_request"].split()[0]
+
+    first = tools.refunds.draft(order, "Changed my mind")
+    assert shown() == ("shipped", "Waiting")
+    tools.refunds.reject(first["id"])
+    assert shown() == ("shipped", "Rejected")
+    second = tools.refunds.draft(order, "Please look again")
+    assert shown() == ("shipped", "Waiting")
+    tools.refunds.send(second["id"])
+    assert shown() == ("refunded", "Approved")
 
 
 def test_the_cart_uses_database_prices_and_limits(tools):

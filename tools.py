@@ -11,6 +11,17 @@ from errors import StoreError
 
 NOT_FOUND = "No order with that ID belongs to this account."
 
+# What the chat may tell a customer about their refund or cancellation request.
+STILL_OPEN = "The team is still working on this request."
+REFUND_REQUEST = {
+    "waiting": "Waiting for a team member to decide.",
+    "processing": STILL_OPEN,
+    "failed": STILL_OPEN,
+    "unknown": STILL_OPEN,
+    "refunded": "Approved and refunded.",
+    "rejected": "Rejected by the team. The order was not cancelled or refunded.",
+}
+
 ORDER_FIELDS = {
     "type": "object",
     "properties": {
@@ -47,6 +58,10 @@ def product_facts(product):
     }
 
 
+def refund_request(refund):
+    return {"refund_request": REFUND_REQUEST[refund["status"]]} if refund else {}
+
+
 class StoreTools:
     def __init__(self, store, index, payments, refunds, approvals):
         self.store = store
@@ -71,14 +86,17 @@ class StoreTools:
         }
 
     def list_orders(self, email):
+        orders = self.store.orders_of(email)[:10]
+        requests = self.refunds.for_orders([order["number"] for order in orders])
         return {
             "orders": [
                 {
                     "order_id": order["id"],
                     "status": order["status"].replace("_", " "),
                     "items": [item["name"] for item in order["items"]],
+                    **refund_request(requests.get(order["number"])),
                 }
-                for order in self.store.orders_of(email)[:10]
+                for order in orders
             ]
         }
 
@@ -92,6 +110,7 @@ class StoreTools:
             "items": [f"{item['quantity']} x {item['name']}" for item in order["items"]],
             "shipping": rupees(order["shipping"]),
             "total": rupees(order["total"]),
+            **refund_request(self.refunds.for_order(order["number"])),
         }
 
     def create_payment_link(self, order_id, email):
@@ -241,7 +260,7 @@ class StoreTools:
         refund = self.refunds.draft(self.find_order(order_id, email), reason)
         self.approvals.start(refund["id"])
         return {
-            "result": "Refund request saved. A team member must approve it first.",
+            "result": "Refund request saved. A team member will decide whether to approve it.",
             "amount": rupees(refund["amount"]),
         }
 
@@ -296,14 +315,14 @@ class StoreTools:
             Tool(
                 "list_orders",
                 "Listed your orders",
-                "List the signed-in customer's orders with their status and items.",
+                "List the signed-in customer's orders with status, items and refund requests.",
                 {"type": "object", "properties": {}, "required": []},
                 lambda: self.list_orders(email),
             ),
             Tool(
                 "get_order",
                 "Looked up the order",
-                "Get the status, items and total of one order.",
+                "Get the status, items, total and refund request of one order.",
                 ORDER_FIELDS,
                 lambda order_id: self.get_order(order_id, email),
             ),
