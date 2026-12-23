@@ -11,7 +11,7 @@ APP = str(Path(__file__).parent.parent / "app.py")
 
 
 class FakeGraph:
-    def ask(self, text, conversation_id, email=None, on_step=None):
+    def ask(self, text, conversation_id, email=None, cart=None, on_step=None):
         source = {"number": 1, "file": "returns.md", "section": "Return window", "text": ""}
         return {"text": f"Reply to: {text}", "sources": [source], "steps": ["Searched"]}
 
@@ -75,12 +75,61 @@ def test_a_question_gets_a_reply_with_sources(chat):
     assert any("returns.md" in text for text in shown)
 
 
+def test_an_answer_can_be_rated_and_the_team_sees_it(chat, monkeypatch):
+    chat.chat_input[0].set_value("How long to return?").run()
+    key = f"rating_{chat.session_state['messages'][1]['id']}"
+    for rating, saved in ((1, [1]), (0, [0]), (None, [])):
+        chat.feedback(key=key).set_value(rating).run()
+        assert not chat.exception
+        assert [r["helpful"] for r in services.feedback().all()] == saved
+    chat.feedback(key=key).set_value(0).run()
+    monkeypatch.setenv("TEAM_PASSWORD", "example-only")
+    at = open_app("app_pages/team.py")
+    sign_in(at, "example-only")
+    assert at.dataframe[0].value["Question"][0] == "How long to return?"
+
+
+def test_a_blocked_message_cannot_be_rated(chat, monkeypatch):
+    class BlockingGraph:
+        def ask(self, *_):
+            return {"text": "No.", "sources": [], "steps": ["Stopped by a safety check"]}
+
+    monkeypatch.setattr("services.support_graph", BlockingGraph)
+    chat.chat_input[0].set_value("4111 1111 1111 1111").run()
+    assert not chat.exception
+    assert "id" not in chat.session_state["messages"][1]
+
+
 def test_a_suggestion_is_asked_once(chat):
     chat.pills[0].set_value(chat.pills[0].options[0]).run()
     assert not chat.exception
     assert [m["role"] for m in chat.session_state["messages"]] == ["user", "assistant"]
     chat.run()
     assert len(chat.session_state["messages"]) == 2
+
+
+def test_an_order_can_be_placed_and_paid_in_the_chat(chat, monkeypatch):
+    class ShopGraph:
+        def ask(self, text, conversation_id, email, cart, on_step):
+            reply = {"text": "Added.", "sources": [], "steps": [], "show_cart": True}
+            return {**reply, "cart": {5: 2}}
+
+    razorpay = FakeRazorpay()
+    monkeypatch.setattr("services.razorpay_client", lambda: razorpay)
+    monkeypatch.setattr("services.support_graph", ShopGraph)
+    chat.session_state["demo_customer"] = "aarav@example.com"
+    chat.chat_input[0].set_value("Add two T-shirts").run()
+    assert chat.session_state["cart"] == {5: 2}
+    assert services.store().order(1031) is None
+    chat.button(key="chat_place_order").click().run()
+    assert not chat.exception
+    assert not chat.session_state["cart"]
+    assert "chat_place_order" not in [button.key for button in chat.button]
+    assert chat.link_button[0].value == "Pay Rs 798"
+    razorpay.pay("plink_1")
+    chat.button(key="refresh_ORD-1031").click().run()
+    assert services.store().order(1031)["status"] == "confirmed"
+    assert not chat.link_button
 
 
 def test_a_demo_order_can_be_picked_and_the_chat_restarted(chat):

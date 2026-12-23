@@ -3,23 +3,14 @@
 import streamlit as st
 
 import services
+from cart import MAX_PER_PRODUCT, cart_total, change
 from customer import current_customer, sign_in_dialog
-from database import FREE_SHIPPING_ABOVE, shipping_for
+from database import FREE_SHIPPING_ABOVE
 from tools import rupees
-
-MAX_PER_PRODUCT = 5
 
 customer = current_customer()
 cart = st.session_state.setdefault("cart", {})
 products = {product["id"]: product for product in services.store().products()}
-
-
-def change(product_id, amount):
-    count = min(cart.get(product_id, 0) + amount, MAX_PER_PRODUCT)
-    if count > 0:
-        cart[product_id] = count
-    else:
-        cart.pop(product_id, None)
 
 
 def amount_buttons(product_id, place):
@@ -30,7 +21,7 @@ def amount_buttons(product_id, place):
             key=f"{place}_less_{product_id}",
             icon=":material/remove:",
             on_click=change,
-            args=(product_id, -1),
+            args=(cart, product_id, -1),
         )
         st.markdown(f"**{cart[product_id]}**", width="content")
         st.button(
@@ -39,7 +30,7 @@ def amount_buttons(product_id, place):
             icon=":material/add:",
             disabled=cart[product_id] >= MAX_PER_PRODUCT,
             on_click=change,
-            args=(product_id, 1),
+            args=(cart, product_id, 1),
         )
 
 
@@ -54,8 +45,7 @@ def show_cart():
             st.markdown(f"{product['name']}  \n:gray[{rupees(product['price'])} each]")
             amount_buttons(product_id, "cart")
 
-    items_total = sum(products[item]["price"] * count for item, count in cart.items())
-    shipping = shipping_for(items_total)
+    items_total, shipping = cart_total(cart, products.values())
     st.table(
         {
             "Items": rupees(items_total),
@@ -112,5 +102,5 @@ with st.grid("auto", min_column_width=210):
                     icon=":material/add_shopping_cart:",
                     width="stretch",
                     on_click=change if customer else sign_in_dialog,
-                    args=(product_id, 1) if customer else None,
+                    args=(cart, product_id, 1) if customer else None,
                 )

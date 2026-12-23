@@ -10,53 +10,81 @@ from langgraph.graph import END, START, StateGraph
 from agent import run_agent
 from assistant import answer
 from guardrails import message_problem
+from replies import HELP, LANGUAGES, SIGN_IN
 
 HISTORY_LIMIT = 10
 
 ROUTER_INSTRUCTIONS = """You sort messages for an online store's support assistant.
 Read the conversation and classify the customer's last message:
-- policy: a question about store rules, shipping, payments, returns or support
-- order: the customer wants to see, check or pay for one of their orders
-- refund: the customer wants to return or cancel an order or get money back
+- policy: a general question about store rules, for example how shipping, payments, returns
+  or refunds work, or how many days there are to return something
+- order: the customer wants to see, check or pay for an order they already placed
+- shop: finding, choosing or comparing products, the cart, buying something new, or
+  ordering the same items again
+- refund: the customer asks you to return or cancel something they ordered, or to give
+  their money back
 - other: anything that is not about this store
+
+Asking whether or how something is possible is policy, even about cancelling, returns or
+refunds: "Can I cancel after paying?" is policy, but "Cancel my order" is refund.
 
 If the message continues the previous topic, for example it only gives an order
 ID or a reason, keep the previous route: {previous}.
 
-Also rewrite the last message as one question that makes sense on its own.
+Also rewrite the last message as one question that makes sense on its own. Write it in
+English, because the store's documents are in English.
+
+Name the language of the last message: English, Hindi (Hindi words in the Devanagari
+script) or Hinglish (Hindi words in the Latin script). For anything else, or if the
+message is only an ID or a number, use the previous language: {language}.
 """
 
 ORDER_INSTRUCTIONS = """You are the order agent for an online store.
 The customer is signed in, and the tools only see that customer's orders.
 Never ask for an email address. If the order ID is missing, use list_orders to find it.
 If more than one order could be meant, ask which one. Never guess an order ID.
+Look orders up again each time, because their status can change during the chat.
+If an order has a refund_request, always mention its result together with the status.
 If a tool returns an error, explain it plainly.
 Only state facts that a tool returned, and copy payment links exactly. Keep replies short and friendly.
 """
+
+SHOP_INSTRUCTIONS = """You are the shop agent for an online store.
+Help the customer find, compare and choose products, and fill the cart.
+Use list_products to find product IDs and prices. Only state facts that a tool returned.
+Change the cart only when the customer asks for it. To set a new quantity, remove the
+product and then add the right number. To repeat an old order, use reorder.
+If you have no cart tools, the customer is not signed in. Ask them to sign in first.
+You cannot place an order. The customer does that with the Place order button, which
+appears below your reply. Never say that an order was placed.
+If a tool returns an error, explain it plainly. Keep replies short and friendly.
+"""
+
+# Only for Hinglish messages, because "do" is also an English word.
+HINGLISH_HINT = '"Do" before a product means two, and after a verb it means "please".\n'
 
 REFUND_INSTRUCTIONS = """You are the refund agent for an online store.
 The customer is signed in, and the tools only see that customer's orders.
 You need the order ID and a short reason. If the order ID is missing, use list_orders to
 find it. If more than one order could be meant, ask which one. If the reason is missing,
 ask for it. Never guess either of them, and never ask for an email address.
-Once you have both, use draft_refund. It checks the store's rules for you.
-You cannot approve or send a refund. A team member decides, so never promise one.
+Once you have both, use draft_refund. To cancel an order that has not been delivered, use
+cancel_order instead, which needs no reason. Each tool checks the store's rules for you.
+You cannot approve or send a refund. A team member decides, so never promise one
+and never say "shortly" or "soon", or that it will be approved.
+Look orders up again each time, because their status can change during the chat.
+If an order has a refund_request, always mention its result together with the status.
 If a tool returns an error, explain it plainly. Keep replies short and kind.
 """
-
-HELP_REPLY = (
-    "I can help with this store only: policies, orders, payments and refunds. "
-    "What would you like to know?"
-)
-
-SIGN_IN_REPLY = "Please sign in first, so I can find your orders."
 
 
 class ChatState(TypedDict, total=False):
     messages: Annotated[list, operator.add]  # Remembered for the whole conversation
     email: str | None  # The signed-in customer. Set by the app, not by the model.
+    cart: dict  # A copy of the visitor's cart: {product ID: quantity}
     route: str
-    question: str
+    question: str  # The last message as one English question
+    language: str
     sources: list
     steps: list
 
@@ -76,7 +104,7 @@ def as_contents(messages):
 
 
 class SupportGraph:
-    routes = ("policy", "order", "refund", "other")
+    routes = ("policy", "shop", "order", "refund", "other")
 
     def __init__(self, client, model, index, tools):
         self.client = client
@@ -85,10 +113,11 @@ class SupportGraph:
         self.tools = tools
         self.graph = self._build()
 
-    def ask(self, text, conversation_id, email=None, on_step=None):
-        """Send one message and return the reply with its sources and steps.
+    def ask(self, text, conversation_id, email=None, cart=None, on_step=None):
+        """Send one message and return the reply with its sources, steps and cart.
 
         email is the signed-in customer's address, or None.
+        cart is not changed. The reply holds the new cart, and the app saves it.
         on_step is called with each finished step, so the screen can show progress.
         """
         thread = {"configurable": {"thread_id": conversation_id}}
@@ -103,6 +132,7 @@ class SupportGraph:
             {
                 "messages": [{"role": "user", "text": text}],
                 "email": email,
+                "cart": dict(cart or {}),
                 "sources": [],
                 "steps": [],
             },
@@ -117,12 +147,15 @@ class SupportGraph:
             "text": state["messages"][-1]["text"],
             "sources": state["sources"],
             "steps": state["steps"],
+            "cart": state["cart"],
+            "show_cart": state["route"] == "shop" and bool(state["cart"]),
         }
 
     def _build(self):
         builder = StateGraph(ChatState)
         builder.add_node("router", self.router)
         builder.add_node("policy", self.researcher)
+        builder.add_node("shop", self.shop_agent)
         builder.add_node("order", self.order_agent)
         builder.add_node("refund", self.refund_agent)
         builder.add_node("other", self.off_topic)
@@ -141,7 +174,8 @@ class SupportGraph:
             contents=as_contents(state["messages"]),
             config={
                 "system_instruction": ROUTER_INSTRUCTIONS.format(
-                    previous=state.get("route", "none")
+                    previous=state.get("route", "none"),
+                    language=state.get("language", "English"),
                 ),
                 "response_mime_type": "application/json",
                 "response_json_schema": {
@@ -149,31 +183,42 @@ class SupportGraph:
                     "properties": {
                         "route": {"type": "string", "enum": list(self.routes)},
                         "question": {"type": "string"},
+                        "language": {"type": "string", "enum": list(LANGUAGES)},
                     },
-                    "required": ["route", "question"],
+                    "required": ["route", "question", "language"],
                 },
             },
         )
         try:
             choice = json.loads(response.text)
             route, question = choice["route"], choice["question"]
+            language = choice.get("language")
         except (TypeError, ValueError, KeyError):
-            route, question = "policy", last_message
+            route, question, language = "policy", last_message, None
         if route not in self.routes:
             route = "policy"
         return {
             "route": route,
             "question": question or last_message,
+            "language": language if language in LANGUAGES else "English",
             "steps": [f"Router chose: {route}"],
         }
 
     def researcher(self, state):
-        reply = answer(state["question"], self.index, self.client, self.model)
+        reply = answer(
+            state["question"], self.index, self.client, self.model, state["language"]
+        )
         return {
             "messages": [{"role": "assistant", "text": reply.text}],
             "sources": reply.sources,
             "steps": state["steps"] + ["Researcher searched the store documents"],
         }
+
+    def shop_agent(self, state):
+        cart = dict(state["cart"])
+        tools = self.tools.shop_tools(state["email"], cart)
+        hint = HINGLISH_HINT if state["language"] == "Hinglish" else ""
+        return {**self._run(state, SHOP_INSTRUCTIONS + hint, tools), "cart": cart}
 
     def order_agent(self, state):
         return self._specialist(state, ORDER_INSTRUCTIONS, self.tools.order_tools)
@@ -183,13 +228,13 @@ class SupportGraph:
 
     def _specialist(self, state, instructions, tools_for):
         if not state["email"]:
-            return {"messages": [{"role": "assistant", "text": SIGN_IN_REPLY}]}
+            return {"messages": [{"role": "assistant", "text": SIGN_IN[state["language"]]}]}
+        return self._run(state, instructions, tools_for(state["email"]))
+
+    def _run(self, state, instructions, tools):
+        instructions += f"Reply in {state['language']}.\n"
         text, used = run_agent(
-            self.client,
-            self.model,
-            instructions,
-            as_contents(state["messages"]),
-            tools_for(state["email"]),
+            self.client, self.model, instructions, as_contents(state["messages"]), tools
         )
         return {
             "messages": [{"role": "assistant", "text": text}],
@@ -197,4 +242,4 @@ class SupportGraph:
         }
 
     def off_topic(self, state):
-        return {"messages": [{"role": "assistant", "text": HELP_REPLY}]}
+        return {"messages": [{"role": "assistant", "text": HELP[state["language"]]}]}

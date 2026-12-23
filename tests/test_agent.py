@@ -2,6 +2,7 @@ import pytest
 from fakes import FakeGemini, tool_call
 
 from agent import MAX_STEPS, OUT_OF_STEPS, run_agent
+from refunds import Refunds
 from tools import NOT_FOUND, StoreTools
 
 QUESTION = [{"role": "user", "parts": [{"text": "Where is my order?"}]}]
@@ -12,7 +13,7 @@ def run(store):
     def run_with(*replies):
         client = FakeGemini(*replies)
         store_tools = StoreTools(
-            store, index=None, payments=None, refunds=None, approvals=None
+            store, index=None, payments=None, refunds=Refunds(store), approvals=None
         )
         tools = store_tools.order_tools("aarav@example.com")
         return run_agent(client, "test-model", "Help.", QUESTION, tools), client

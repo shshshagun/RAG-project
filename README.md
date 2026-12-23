@@ -1,12 +1,15 @@
 # ResolveAI
 
-An AI support assistant for a made-up online store. It answers policy questions from the store's documents, looks up orders, takes mock orders in Razorpay test mode, and sends a refund only after a person approves it.
+An AI support assistant for a made-up online store. It answers policy questions from the store's documents, looks up orders, fills a cart, takes mock orders in Razorpay test mode, and sends a refund only after a person approves it.
 
 All products, customers and orders are made up. Payments use **test mode only**, so no real money moves.
 
 ## What it can do
 
 - **Chat:** answers with sources, shows each step it took, and says "I don't know" when the documents don't have the answer
+- **Shopping in the chat:** finds and compares products, fills the cart, repeats an old order and shows the payment button
+- **Languages:** English, Hindi and Hinglish. Questions are searched in English, because the documents are in English
+- **Ratings:** a thumbs up or down on each answer, listed on the Team page
 - **Shop:** product filters, a cart and mock orders
 - **Sign-in:** a Google account, or a demo customer to try it without one
 - **Your orders:** order progress, test payment and refund requests
@@ -20,6 +23,7 @@ flowchart TD
     G -->|blocked| B[Fixed reply]
     G --> R[Router]
     R -->|policy| P[Researcher] --> C[(ChromaDB)]
+    R -->|shop| K[Shop agent] --> L[Cart, then the customer places the order]
     R -->|order| O[Order agent] --> T[Order and payment tools]
     R -->|refund| F[Refund agent] --> D[Draft refund]
     R -->|other| H[Fixed reply]
@@ -39,7 +43,7 @@ flowchart TD
 | Tool calling | `agent.py` runs the tools in `tools.py` that the model asks for |
 | Human in the loop | `approval.py` pauses each refund until a person decides |
 | Guardrails | `guardrails.py` checks every message before the model sees it |
-| Evaluation | `evaluate.py` scores the assistant on 25 questions |
+| Evaluation | `evaluate.py` scores the assistant on 30 questions |
 
 **Built with:** Python 3.11, Gemini API, ChromaDB, LangChain text splitters, LangGraph, Postgres, SQLite, Razorpay, Streamlit, pytest and GitHub Actions.
 
@@ -49,6 +53,7 @@ flowchart TD
 - Amounts always come from the database, never from the model or the customer.
 - The model can ask for a refund, but it has no tool that sends one.
 - The database allows one refund per order, and retries cannot refund twice.
+- The shop agent can only change a copy of the visitor's own cart, up to 5 of each product. It has no tool that sets a price or places an order: the customer presses **Place order**.
 - Customers see only their own orders. The email comes from the sign-in, never from the model or the message.
 - Card numbers and attempts to change the assistant's rules are stopped before they reach the model.
 
@@ -104,7 +109,7 @@ GitHub runs them on both databases for every pull request.
 python evaluate.py
 ```
 
-This asks the real assistant 25 questions and checks the route, the source, the tools used and the answer. It takes several minutes because it pauses to stay within the free quota.
+This asks the real assistant 30 questions and checks the route, the source, the tools used and the answer. It takes several minutes because it pauses to stay within the free quota.
 
 **Score: not measured yet.** `MAX_DISTANCE` is also a starting value. The script prints the distances needed to tune it.
 

@@ -4,12 +4,12 @@ import os
 
 import chromadb
 import streamlit as st
-from google import genai
 
 from approval import ApprovalGraph
 from database import Store
+from feedback import Feedback
 from graph import SupportGraph
-from knowledge import GeminiEmbedder
+from knowledge import GeminiEmbedder, make_gemini_client
 from payments import Payments, make_client
 from refunds import Refunds
 from search import DocumentIndex
@@ -24,7 +24,7 @@ def gemini_model():
 
 @st.cache_resource(show_spinner=False)
 def gemini_client():
-    return genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    return make_gemini_client(os.environ["GEMINI_API_KEY"])
 
 
 @st.cache_resource(show_spinner=False)
@@ -46,6 +46,11 @@ def payments():
 @st.cache_resource(show_spinner=False)
 def refunds():
     return Refunds(store(), razorpay_client())
+
+
+@st.cache_resource(show_spinner=False)
+def feedback():
+    return Feedback(store())
 
 
 @st.cache_resource(show_spinner=False)

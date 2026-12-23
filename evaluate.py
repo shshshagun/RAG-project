@@ -1,4 +1,4 @@
-"""Ask the real assistant 25 questions and score the answers.
+"""Ask the real assistant 30 questions and score the answers.
 
 Run with: python evaluate.py
 It needs GEMINI_API_KEY. It uses a temporary database, so store.db is not changed.
@@ -14,15 +14,14 @@ from pathlib import Path
 
 import chromadb
 from dotenv import load_dotenv
-from google import genai
 
 from approval import ApprovalGraph
-from assistant import UNKNOWN_REPLY
 from database import Store
 from graph import SupportGraph
-from knowledge import GeminiEmbedder
+from knowledge import GeminiEmbedder, make_gemini_client
 from payments import Payments
 from refunds import Refunds
+from replies import UNKNOWN
 from search import DocumentIndex
 from tools import StoreTools
 
@@ -43,7 +42,7 @@ def check(question, reply):
         source["file"] for source in reply["sources"]
     ]:
         problems.append(f"did not use {question['source']}")
-    if question.get("unknown") and reply["text"] != UNKNOWN_REPLY:
+    if question.get("unknown") and reply["text"] != UNKNOWN["English"]:
         problems.append("should have said it does not know")
     if question.get("step", "") not in steps:
         problems.append(f"missing step: {question['step']}")
@@ -100,7 +99,7 @@ def main():
     if not os.getenv("GEMINI_API_KEY"):
         raise SystemExit("Add GEMINI_API_KEY to the .env file first.")
 
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    client = make_gemini_client(os.environ["GEMINI_API_KEY"])
     model = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
     questions = json.loads((FOLDER / "questions.json").read_text(encoding="utf-8"))
     index = DocumentIndex(GeminiEmbedder(client), chromadb.PersistentClient("chroma"))

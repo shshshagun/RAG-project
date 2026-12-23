@@ -9,5 +9,6 @@
 
 ## Privacy
 - We use your email address and phone number only for orders and support.
+- If you rate an answer from our assistant, we keep the question and the answer to improve it.
 - We do not sell customer data.
 - You can ask us to delete your account and personal data by email.
