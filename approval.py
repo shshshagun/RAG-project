@@ -1,4 +1,4 @@
-"""Pauses every refund until a person approves or rejects it."""
+"""Pauses a refund until a person decides. New, unshipped orders do not need one."""
 
 from typing import TypedDict
 
@@ -30,6 +30,16 @@ class ApprovalGraph:
         builder.add_edge("send", END)
         builder.add_edge("reject", END)
         self.graph = builder.compile(checkpointer=InMemorySaver())
+
+    def request(self, order, reason):
+        """Refund a new, unshipped order at once. Anything else waits for a person."""
+        needs_approval = self.refunds.needs_approval(order)
+        refund = self.refunds.draft(order, reason)
+        if needs_approval:
+            self.start(refund["id"])
+        else:
+            self.refunds.send(refund["id"])
+        return self.refunds.get(refund["id"])
 
     def start(self, refund_id):
         """Run the graph up to the point where it waits for a person."""

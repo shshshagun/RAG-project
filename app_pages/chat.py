@@ -10,7 +10,7 @@ from cart import cart_total
 from customer import current_customer, sign_in_button
 from guardrails import MAX_MESSAGE_LENGTH
 from tools import rupees
-from ui import ORDER_STATUS, show_payment, status_badge
+from ui import ORDER_STATUS, show_payment, show_receipt, status_badge
 
 SUGGESTIONS = {
     ":material/redeem: Find a gift": "Which gifts do you have under Rs 500?",
@@ -98,7 +98,7 @@ def show_cart_card():
         )
 
 
-def show_order_card(order_id):
+def show_order_card(order_id, key):
     order = services.store().order_for_customer(order_id, customer.email)
     if order is None:
         return
@@ -108,6 +108,7 @@ def show_order_card(order_id):
             status_badge(ORDER_STATUS, order["status"])
         if order["status"] == "awaiting_payment":
             show_payment(order, order["id"])
+        show_receipt(order, key)
 
 
 def get_reply(question):
@@ -220,7 +221,7 @@ if not st.session_state.messages:
         welcome.empty()
 
 messages = st.session_state.messages
-for message in messages:
+for number, message in enumerate(messages):
     with st.chat_message(message["role"]):
         if message["role"] == "user":
             st.markdown(message["text"])
@@ -229,7 +230,7 @@ for message in messages:
             if "id" in message:
                 show_rating(message)
             if customer and "order" in message:
-                show_order_card(message["order"])
+                show_order_card(message["order"], number)
             # Only under the latest reply, so there is never an old cart on the screen.
             if message is messages[-1] and message.get("show_cart") and customer and cart:
                 show_cart_card()

@@ -1,4 +1,4 @@
-"""Team page: approve or reject refund requests."""
+"""Team page: ship orders, and approve or reject refund requests."""
 
 import hmac
 import os
@@ -29,6 +29,28 @@ def sign_out():
 def decide(refund_id, approved):
     refund = services.approvals().decide(refund_id, approved)
     st.session_state.team_notice = (refund["status"], refund["note"])
+
+
+def ship(number):
+    if services.store().mark_shipped(number):
+        st.toast(f"{order_id(number)} is marked as shipped.", icon=":material/local_shipping:")
+    else:
+        st.toast(f"{order_id(number)} was just cancelled or changed.", icon=":material/error:")
+
+
+def show_order_to_ship(order):
+    with st.container(border=True, horizontal=True, vertical_alignment="center"):
+        with st.container(gap="xsmall"):
+            st.markdown(f"**{order['id']}**, {rupees(order['total'])}")
+            items = ", ".join(f"{item['quantity']} x {item['name']}" for item in order["items"])
+            st.caption(f"{items}. Ordered on {order['ordered_on']}.")
+        st.button(
+            "Mark as shipped",
+            key=f"ship_{order['number']}",
+            icon=":material/local_shipping:",
+            on_click=ship,
+            args=(order["number"],),
+        )
 
 
 @st.dialog("Approve this refund?")
@@ -84,7 +106,7 @@ def show_request(refund):
                 )
 
 
-st.title("Refund approvals")
+st.title("Team")
 
 if not os.getenv("TEAM_PASSWORD"):
     st.info(
@@ -116,19 +138,30 @@ open_requests = [r for r in everything if r["status"] in ("waiting", "failed", "
 finished = [r for r in everything if r["status"] in ("refunded", "rejected")]
 refunded = [r for r in finished if r["status"] == "refunded"]
 
-with st.grid(3):
+# An order with an open refund request must be decided before it can be shipped.
+in_refund = {refund["order_number"] for refund in open_requests}
+to_ship = [o for o in services.store().orders_to_ship() if o["number"] not in in_refund]
+
+with st.grid(4, min_column_width=200):
     st.metric("To decide", len(open_requests), border=True)
+    st.metric("To ship", len(to_ship), border=True)
     st.metric("Refunded", len(refunded), border=True)
     st.metric("Amount refunded", rupees(sum(r["amount"] for r in refunded)), border=True)
 
-st.subheader("To decide")
+st.subheader("Refunds to decide")
 if not open_requests:
     st.caption("Nothing is waiting. New refund requests appear here.")
 for request in open_requests:
     show_request(request)
 
+st.subheader("Orders to ship")
+if not to_ship:
+    st.caption("Every paid order is shipped.")
+for order in to_ship:
+    show_order_to_ship(order)
+
 if finished:
-    st.subheader("Finished")
+    st.subheader("Finished refunds")
     st.dataframe(
         [
             {

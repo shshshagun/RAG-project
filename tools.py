@@ -4,11 +4,13 @@ The email always comes from the sign-in, never from the model or the message.
 """
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 from cart import MAX_PER_PRODUCT, cart_total, change
 from errors import StoreError
 
+INDIA = timezone(timedelta(hours=5, minutes=30))
 NOT_FOUND = "No order with that ID belongs to this account."
 
 # What the chat may tell a customer about their refund or cancellation request.
@@ -47,6 +49,20 @@ def rupees(paise):
     return f"Rs {paise / 100:,.2f}".removesuffix(".00")
 
 
+def receipt(order, refund):
+    """The proof of a finished refund, or None. Every value comes from the database."""
+    if refund is None or refund["status"] != "refunded":
+        return None
+    sent = datetime.fromisoformat(refund["decided_at"]).astimezone(INDIA)
+    return {
+        "Order": order["id"],
+        "Amount": rupees(refund["amount"]),
+        "Refund ID": refund["razorpay_refund_id"] or "None (made-up demo payment)",
+        "Original payment": order["payment_id"] or "None (made-up demo payment)",
+        "Refunded on": f"{sent:%d %b %Y, %H:%M} IST",
+    }
+
+
 def product_facts(product):
     return {
         "product_id": product["id"],
@@ -60,6 +76,13 @@ def product_facts(product):
 
 def refund_request(refund):
     return {"refund_request": REFUND_REQUEST[refund["status"]]} if refund else {}
+
+
+def note(result, shown):
+    """Remember the order of a receipt for the chat, and pass the result on."""
+    if shown is not None and "receipt" in result:
+        shown.append(result["receipt"]["Order"])
+    return result
 
 
 class StoreTools:
@@ -102,6 +125,8 @@ class StoreTools:
 
     def get_order(self, order_id, email):
         order = self.find_order(order_id, email)
+        refund = self.refunds.for_order(order["number"])
+        proof = receipt(order, refund)
         return {
             "order_id": order["id"],
             "status": order["status"].replace("_", " "),
@@ -110,7 +135,8 @@ class StoreTools:
             "items": [f"{item['quantity']} x {item['name']}" for item in order["items"]],
             "shipping": rupees(order["shipping"]),
             "total": rupees(order["total"]),
-            **refund_request(self.refunds.for_order(order["number"])),
+            **refund_request(refund),
+            **({"receipt": proof} if proof else {}),
         }
 
     def create_payment_link(self, order_id, email):
@@ -237,9 +263,10 @@ class StoreTools:
             ),
         ]
 
-    def order_tools(self, email):
+    def order_tools(self, email, shown=None):
+        """shown collects the refunded orders, so that the chat can show their receipts."""
         return [
-            *self._shared_tools(email),
+            *self._shared_tools(email, shown),
             Tool(
                 "create_payment_link",
                 "Created a payment link",
@@ -257,15 +284,18 @@ class StoreTools:
         ]
 
     def draft_refund(self, order_id, email, reason):
-        refund = self.refunds.draft(self.find_order(order_id, email), reason)
-        self.approvals.start(refund["id"])
-        return {
-            "result": "Refund request saved. A team member will decide whether to approve it.",
-            "amount": rupees(refund["amount"]),
-        }
+        order = self.find_order(order_id, email)
+        refund = self.approvals.request(order, reason)
+        if proof := receipt(order, refund):
+            return {"result": "The order is cancelled and refunded in full.", "receipt": proof}
+        if refund["status"] == "waiting":
+            result = "Only a request was saved. A team member must approve it or reject it."
+        else:
+            result = "The refund has not gone through. The team will finish it."
+        return {"result": f"{result} The order is not cancelled yet."}
 
     def cancel_order(self, order_id, email):
-        """Cancelling is a full refund, so it follows the same rules and approval."""
+        """Cancelling is a full refund, so it follows the same rules."""
         order = self.find_order(order_id, email)
         if order["status"] == "awaiting_payment":
             raise StoreError("This order is not paid, so it can simply be left unpaid.")
@@ -273,13 +303,13 @@ class StoreTools:
             raise StoreError("This order was delivered, so the return rules apply instead.")
         return self.draft_refund(order_id, email, "Cancelled before delivery")
 
-    def refund_tools(self, email):
+    def refund_tools(self, email, shown=None):
         return [
-            *self._shared_tools(email),
+            *self._shared_tools(email, shown),
             Tool(
                 "draft_refund",
-                "Asked the team to approve a refund",
-                "Check the refund rules and ask a team member to approve a refund.",
+                "Applied the refund rules",
+                "Ask for a refund. The rules decide if it is sent now or needs the team.",
                 {
                     "type": "object",
                     "properties": {
@@ -288,18 +318,21 @@ class StoreTools:
                     },
                     "required": ["order_id", "reason"],
                 },
-                lambda order_id, reason: self.draft_refund(order_id, email, reason),
+                lambda order_id, reason: note(
+                    self.draft_refund(order_id, email, reason), shown
+                ),
             ),
             Tool(
                 "cancel_order",
-                "Asked the team to approve a cancellation",
-                "Ask a team member to cancel and refund a paid order that is not delivered.",
+                "Applied the cancellation rules",
+                "Cancel a paid order that is not delivered. The rules decide if it is refunded "
+                "now or needs the team.",
                 ORDER_FIELDS,
-                lambda order_id: self.cancel_order(order_id, email),
+                lambda order_id: note(self.cancel_order(order_id, email), shown),
             ),
         ]
 
-    def _shared_tools(self, email):
+    def _shared_tools(self, email, shown=None):
         return [
             Tool(
                 "search_docs",
@@ -324,6 +357,6 @@ class StoreTools:
                 "Looked up the order",
                 "Get the status, items, total and refund request of one order.",
                 ORDER_FIELDS,
-                lambda order_id: self.get_order(order_id, email),
+                lambda order_id: note(self.get_order(order_id, email), shown),
             ),
         ]

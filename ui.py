@@ -4,7 +4,7 @@ import streamlit as st
 
 import services
 from errors import StoreError
-from tools import rupees
+from tools import receipt, rupees
 
 ORDER_STATUS = {
     "awaiting_payment": ("Awaiting payment", ":material/schedule:", "orange"),
@@ -27,6 +27,27 @@ REFUND_STATUS = {
 def status_badge(statuses, status):
     label, icon, color = statuses[status]
     st.badge(label, icon=icon, color=color)
+
+
+def show_receipt(order, key):
+    """Show the proof of a finished refund, with a copy to keep."""
+    refund = services.refunds().for_order(order["number"])
+    proof = receipt(order, refund)
+    if proof is None:
+        return
+    st.markdown("**Refund receipt**")
+    st.table(proof, border="horizontal")
+    st.caption(refund["note"])
+    lines = ["ResolveAI refund receipt", ""]
+    lines += [f"{name}: {value}" for name, value in proof.items()]
+    st.download_button(
+        "Download receipt",
+        "\n".join([*lines, "", refund["note"], ""]),
+        file_name=f"refund-{order['id']}.txt",
+        icon=":material/download:",
+        key=f"receipt_{key}",
+        on_click="ignore",
+    )
 
 
 def show_payment(order, key):
