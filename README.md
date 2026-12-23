@@ -74,7 +74,7 @@ streamlit run app.py
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Test payments and their refunds |
 | `TEAM_PASSWORD` | The Team page |
 | `APP_URL` | Returning to the app after a payment. Use your live link when the app is online |
-| `GEMINI_MODEL` | Optional. Default: `gemini-flash-latest` |
+| `GEMINI_MODEL` | Optional. Default: `gemini-3.5-flash-lite` |
 | `MAX_DISTANCE` | Optional. How close a document must be to count. Default: `0.5` |
 
 Pages that miss a setting explain what to add. The rest of the app keeps working.

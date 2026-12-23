@@ -15,7 +15,7 @@ from refunds import Refunds
 from search import DocumentIndex
 from tools import StoreTools
 
-DEFAULT_MODEL = "gemini-flash-latest"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
 def gemini_model():
