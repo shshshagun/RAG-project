@@ -60,7 +60,8 @@ def evaluate(graph, index, questions, pause):
     for number, question in enumerate(questions, 1):
         if number > 1:
             time.sleep(pause)
-        result = {"ask": question["ask"], "reply": "", "distance": None}
+        topic = "blocked" if question.get("blocked") else question["route"]
+        result = {"ask": question["ask"], "topic": topic, "reply": "", "distance": None}
         try:
             reply = graph.ask(
                 question["ask"], f"question-{number}", question.get("customer")
@@ -122,7 +123,9 @@ def main():
         "total": len(results),
         "results": results,
     }
-    (FOLDER / "results.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    # The Results page of the app shows this file.
+    text = json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    (FOLDER / "results.json").write_text(text, encoding="utf-8", newline="\n")
     print("Saved to evals/results.json")
 
 

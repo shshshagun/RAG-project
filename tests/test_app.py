@@ -387,3 +387,23 @@ def test_the_demo_data_can_be_reset(team):
     team.button(key="confirm_reset").click().run()
     assert not team.exception
     assert services.refunds().all() == []
+
+
+def test_the_results_page_shows_the_score_and_the_failures(monkeypatch):
+    results = [
+        {"ask": "Good?", "topic": "policy", "reply": "Yes.", "problems": []},
+        {"ask": "Bad?", "topic": "policy", "reply": "No.", "problems": ["wrong route"]},
+    ]
+    summary = {"date": "2026-06-15", "model": "m", "passed": 1, "total": 2, "results": results}
+    monkeypatch.setattr("services.evaluation_results", lambda: summary)
+    at = open_app("app_pages/results.py")
+    assert not at.exception
+    assert [metric.value for metric in at.metric] == ["1 of 2", "1 of 2"]
+    assert list(at.dataframe[0].value["Result"]) == ["Failed", "Passed"]
+
+
+def test_the_results_page_works_before_the_first_measurement(monkeypatch):
+    monkeypatch.setattr("services.evaluation_results", lambda: None)
+    at = open_app("app_pages/results.py")
+    assert not at.exception
+    assert "evaluate.py" in at.info[0].value

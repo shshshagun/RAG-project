@@ -33,10 +33,16 @@ page = st.navigation(
             help="Track an order, pay for it in test mode or ask for a refund.",
         ),
         st.Page(
+            "app_pages/results.py",
+            title="Results",
+            icon=":material/monitoring:",
+            help="See how the assistant scored on its test questions.",
+        ),
+        st.Page(
             "app_pages/team.py",
             title="Team",
             icon=":material/shield_person:",
-            help="For the store team: approve or reject refund requests.",
+            help="For the store team: ship orders and decide on refund requests.",
         ),
     ],
     position="top",
