@@ -3,12 +3,13 @@
 import streamlit as st
 
 import services
-from customer import current_customer, sign_in_button
+from customer import current_customer, sign_in_dialog
 from database import FREE_SHIPPING_ABOVE, shipping_for
 from tools import rupees
 
 MAX_PER_PRODUCT = 5
 
+customer = current_customer()
 cart = st.session_state.setdefault("cart", {})
 products = {product["id"]: product for product in services.store().products()}
 
@@ -63,10 +64,6 @@ def show_cart():
         },
         border="horizontal",
     )
-    customer = current_customer()
-    if customer is None:
-        st.caption("Close the cart and sign in to place your order.")
-        return
     st.caption(f"This is a demo store. The order is saved for {customer.name}.")
     if st.button("Place order", type="primary", width="stretch", key="place_order"):
         order = services.store().create_order(customer.name, customer.email, cart)
@@ -90,11 +87,6 @@ st.caption(
     f"Free shipping above {rupees(FREE_SHIPPING_ABOVE)}."
 )
 
-if cart and current_customer() is None:
-    with st.container(horizontal=True, vertical_alignment="center"):
-        st.markdown("Sign in to place your order.", width="content")
-        sign_in_button("shop")
-
 categories = sorted({product["category"] for product in products.values()})
 chosen = st.pills("Category", categories, selection_mode="multi", key="categories")
 
@@ -112,11 +104,13 @@ with st.grid("auto", min_column_width=210):
             if product_id in cart:
                 amount_buttons(product_id, "shop")
             else:
+                # Google sign-in starts a new session, which would empty the cart.
+                # So visitors sign in before they add something.
                 st.button(
                     "Add to cart",
                     key=f"add_{product_id}",
                     icon=":material/add_shopping_cart:",
                     width="stretch",
-                    on_click=change,
-                    args=(product_id, 1),
+                    on_click=change if customer else sign_in_dialog,
+                    args=(product_id, 1) if customer else None,
                 )

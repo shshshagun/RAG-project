@@ -98,12 +98,14 @@ def test_an_order_can_be_placed_from_the_shop():
     assert at.session_state["open_order"] == "ORD-1031"
 
 
-def test_checkout_needs_a_sign_in():
+def test_shopping_needs_a_sign_in():
     at = open_app("app_pages/shop.py")
     at.button(key="add_1").click().run()
-    assert at.button(key="sign_in_shop")
-    at.button(key="open_cart").click().run()
-    assert "place_order" not in [button.key for button in at.button]
+    assert not at.exception
+    assert not at.session_state["cart"]
+    at.button(key="use_demo").click().run()
+    at.button(key="add_1").click().run()
+    assert at.session_state["cart"] == {1: 1}
 
 
 def test_a_visitor_can_sign_in_as_a_demo_customer_and_out_again():

@@ -80,7 +80,7 @@ streamlit run app.py
 
 **Google sign-in (optional).** Without it, visitors can still use the demo customers.
 
-1. In [Google Cloud Console](https://console.cloud.google.com/auth/clients), create an OAuth client of the type **Web application**.
+1. In [Google Cloud Console](https://console.cloud.google.com/auth/overview), set up the consent screen with the audience **External**. Then create an OAuth client of the type **Web application**.
 2. Add `http://localhost:8501/oauth2callback` as an authorized redirect URI. Add the same address with your live link when the app is online.
 3. Copy only the `[auth]` part of `.streamlit/secrets.toml.example` into `.streamlit/secrets.toml`. Fill in the client ID, the client secret, the local redirect address and a long random `cookie_secret`.
 
