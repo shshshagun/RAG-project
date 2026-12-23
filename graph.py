@@ -21,9 +21,12 @@ Read the conversation and classify the customer's last message:
 - order: the customer wants to see, check or pay for an order they already placed
 - shop: finding, choosing or comparing products, the cart, buying something new, or
   ordering the same items again
-- refund: the customer asks to return or cancel something they ordered, or to get their
-  money back, and is not only asking about the rules
+- refund: the customer asks you to return or cancel something they ordered, or to give
+  their money back
 - other: anything that is not about this store
+
+Asking whether or how something is possible is policy, even about cancelling, returns or
+refunds: "Can I cancel after paying?" is policy, but "Cancel my order" is refund.
 
 If the message continues the previous topic, for example it only gives an order
 ID or a reason, keep the previous route: {previous}.
