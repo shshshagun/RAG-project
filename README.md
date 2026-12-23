@@ -119,14 +119,12 @@ python evaluate.py
 
 This asks the real assistant 30 questions and checks the route, the source, the tools used and the answer. It takes several minutes because it pauses to stay within the free quota.
 
-**Score: 28 of 30**, measured on 24 December 2026 with `gemini-3.5-flash-lite`. The [Results page](https://resolveai-store.streamlit.app/results) shows every question and answer.
+**Score: 29 of 30**, measured on 24 December 2026 with `gemini-3.5-flash-lite`. The [Results page](https://resolveai-store.streamlit.app/results) shows every question and answer.
 
-The two that failed:
+- **First run, 28 of 30.** The assistant said that socks can be returned, because the returns document did not say that socks count as innerwear. It also left the total out of a reply about the cart. The document and the shop agent's instructions were corrected.
+- **Second run, 29 of 30.** Both pass now. "My payment failed but the money was taken. What now?" went to the order agent, which asked the visitor to sign in. The same question passed in the first run, so the router is not fully consistent on it.
 
-- **"Can I send back socks I bought?"** The assistant said yes. The shop sells its socks as innerwear, which cannot be returned, but the returns document does not mention socks.
-- **"Add two cotton T-shirts to my cart."** The T-shirts were added, but the reply left out the total.
-
-Distance alone cannot tell which questions the documents answer: the furthest match for an answerable question was 0.366, and the closest match for an unanswerable one was 0.339. So `MAX_DISTANCE` stays loose at 0.5, and the model must also say when the passages do not hold the answer.
+Distance alone cannot tell which questions the documents answer: the furthest match for an answerable question was 0.365, and the closest match for an unanswerable one was 0.337. So `MAX_DISTANCE` stays loose at 0.5, and the model must also say when the passages do not hold the answer.
 
 ## Put it online
 

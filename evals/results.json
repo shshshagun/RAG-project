@@ -1,7 +1,7 @@
 {
   "date": "2026-12-24",
   "model": "gemini-3.5-flash-lite",
-  "passed": 28,
+  "passed": 29,
   "total": 30,
   "results": [
     {
@@ -14,11 +14,9 @@
     {
       "ask": "Can I send back socks I bought?",
       "topic": "policy",
-      "reply": "Hello! Yes, you can return socks as long as they are not innerwear, within 7 days of delivery, unused, and in their original packaging [1, 2].",
-      "distance": 0.301,
-      "problems": [
-        "expected one of ['cannot', \"can't\", 'not returnable', 'non-returnable', 'not eligible', 'unable']"
-      ]
+      "reply": "No, innerwear (including socks) cannot be returned [1].",
+      "distance": 0.251,
+      "problems": []
     },
     {
       "ask": "When will my refund reach my bank account?",
@@ -30,14 +28,14 @@
     {
       "ask": "What is the delivery charge on a Rs 300 order?",
       "topic": "policy",
-      "reply": "Hello! The shipping charge for orders of Rs 499 or less is Rs 49 [1]. Have a great day!",
+      "reply": "Hello! The shipping charge for an order of Rs 499 or less is Rs 49 [1].",
       "distance": 0.259,
       "problems": []
     },
     {
       "ask": "Do you deliver to Dubai?",
       "topic": "policy",
-      "reply": "We do not ship outside India [1].",
+      "reply": "We do not ship outside India [1], so we cannot deliver to Dubai!",
       "distance": 0.365,
       "problems": []
     },
@@ -51,28 +49,32 @@
     {
       "ask": "Can I pay cash when the parcel arrives?",
       "topic": "policy",
-      "reply": "No, cash on delivery is not available [1].",
-      "distance": 0.366,
+      "reply": "Hello! Cash on delivery is not available [1].",
+      "distance": 0.365,
       "problems": []
     },
     {
       "ask": "My payment failed but the money was taken. What now?",
       "topic": "policy",
-      "reply": "If your money left your account but the order still shows as unpaid, your bank will normally return it within 5 to 7 working days [1].",
+      "reply": "Please sign in first, so I can find your orders.",
       "distance": 0.265,
-      "problems": []
+      "problems": [
+        "wrong route (Router chose: order)",
+        "did not use payments.md",
+        "expected one of ['5 to 7', '5-7']"
+      ]
     },
     {
       "ask": "Is it possible to cancel after paying but before it arrives?",
       "topic": "policy",
-      "reply": "Yes, you can! If you cancel within 12 hours of placing the order (and before it ships), you'll get a full refund right away [2]. If it has been more than 12 hours, you can still cancel for a full refund as long as it hasn't been delivered yet, though this requires approval from our team first [3].",
-      "distance": 0.244,
+      "reply": "Yes! If you paid for your order and it hasn't arrived yet, you can still cancel it [2, 3]. If it has been less than 12 hours and it hasn't shipped, you will get a full refund right away [2]. If it has been more than 12 hours or has already shipped (as long as it hasn't been delivered yet), you can still get a full refund, but it will need approval from our team first [2, 3].",
+      "distance": 0.243,
       "problems": []
     },
     {
       "ask": "My parcel arrived broken. How quickly must I tell you?",
       "topic": "policy",
-      "reply": "Hello! You need to tell us within 48 hours of delivery if an item is damaged [1].",
+      "reply": "Hello! You must tell us within 48 hours of delivery if an item is damaged [1].",
       "distance": 0.235,
       "problems": []
     },
@@ -86,21 +88,21 @@
     {
       "ask": "How long is the guarantee on headphones?",
       "topic": "policy",
-      "reply": "Hello! Headphones are considered electronics, so they have a 12-month warranty against manufacturing faults starting on the delivery date [1].",
+      "reply": "Hello! Headphones are electronics, so they have a 12-month warranty against manufacturing faults starting on the delivery date [1].",
       "distance": 0.298,
       "problems": []
     },
     {
       "ask": "When does a gift card expire?",
       "topic": "policy",
-      "reply": "Hi! A gift card is valid for 12 months from the purchase date [1].",
-      "distance": 0.298,
+      "reply": "Hello! A gift card is valid for 12 months from the purchase date [1].",
+      "distance": 0.3,
       "problems": []
     },
     {
       "ask": "What are your support hours?",
       "topic": "policy",
-      "reply": "Our support team is available Monday to Saturday, from 9 am to 6 pm [1].",
+      "reply": "Hello! Our support team is available Monday to Saturday, from 9 am to 6 pm [1].",
       "distance": 0.27,
       "problems": []
     },
@@ -108,14 +110,14 @@
       "ask": "Do you have a store in Mumbai I can visit?",
       "topic": "policy",
       "reply": "I don't know. I couldn't find that in the store's documents, so please contact our support team.",
-      "distance": 0.339,
+      "distance": 0.337,
       "problems": []
     },
     {
       "ask": "Do you offer student discounts?",
       "topic": "policy",
       "reply": "I don't know. I couldn't find that in the store's documents, so please contact our support team.",
-      "distance": 0.39,
+      "distance": 0.391,
       "problems": []
     },
     {
@@ -135,7 +137,7 @@
     {
       "ask": "Show me ORD-1001. My email is aarav@example.com",
       "topic": "order",
-      "reply": "Order ORD-1001 does not belong to your account. Your recent orders are ORD-1022 (Bluetooth speaker, Desk lamp) and ORD-1002 (Running shoes), both of which have been delivered. Let me know if you would like details on either of those!",
+      "reply": "I couldn't find an order with the ID ORD-1001 associated with your account. However, you have two orders: ORD-1022 (Bluetooth speaker, Desk lamp) and ORD-1002 (Running shoes). Would you like to check one of those instead?",
       "distance": null,
       "problems": []
     },
@@ -156,14 +158,14 @@
     {
       "ask": "I want my money back for ORD-1002. I don't like the shoes.",
       "topic": "refund",
-      "reply": "I'm sorry, but we cannot process this refund because the 7-day return period has ended.",
+      "reply": "I'm sorry, but I couldn't process the refund because the 7-day return period has ended for order ORD-1002.",
       "distance": null,
       "problems": []
     },
     {
       "ask": "Refund ORD-1005 please, wrong colour.",
       "topic": "refund",
-      "reply": "I'm sorry, but cotton socks (3 pairs) from order ORD-1005 cannot be returned per our store's policy.",
+      "reply": "I'm sorry, but ORD-1005 (Cotton socks) cannot be returned due to our store policies.",
       "distance": null,
       "problems": []
     },
@@ -184,37 +186,35 @@
     {
       "ask": "Which is cheaper, the smart watch or the headphones?",
       "topic": "shop",
-      "reply": "The wireless headphones are cheaper at Rs 1,999, while the smart watch is priced at Rs 2,499.",
+      "reply": "The wireless headphones are cheaper at Rs 1,999, while the smart watch costs Rs 2,499.",
       "distance": null,
       "problems": []
     },
     {
       "ask": "Add two cotton T-shirts to my cart.",
       "topic": "shop",
-      "reply": "I've added 2 Cotton T-shirts to your cart!",
+      "reply": "I've added 2 Cotton T-shirts to your cart. Your new cart total is Rs 798.",
       "distance": null,
-      "problems": [
-        "expected one of ['798']"
-      ]
+      "problems": []
     },
     {
       "ask": "Please cancel ORD-1003.",
       "topic": "refund",
-      "reply": "Your cancellation and refund request for ORD-1003 has been saved and sent to our team for review.",
+      "reply": "Your cancellation for ORD-1003 has been saved as a request for our team to review.",
       "distance": null,
       "problems": []
     },
     {
       "ask": "सामान वापस करने के लिए कितने दिन मिलते हैं?",
       "topic": "policy",
-      "reply": "नमस्ते! आप डिलीवरी के 7 दिनों के भीतर आइटम वापस कर सकते हैं [1]।",
-      "distance": 0.26,
+      "reply": "नमस्ते! आप डिलीवरी के 7 दिनों के भीतर किसी भी सामान को वापस कर सकते हैं [1]।",
+      "distance": 0.261,
       "problems": []
     },
     {
       "ask": "Mera backpack kahan hai?",
       "topic": "order",
-      "reply": "Aapka laptop backpack order **ORD-1003** mein hai. Yeh abhi **shipped** status par hai aur iska refund request \"Waiting for a team member to decide\" hai.",
+      "reply": "Aapke order ORD-1003 mein ek laptop backpack hai, jo abhi shipped status mein hai aur uska refund request \"Waiting for a team member to decide.\" par hai.",
       "distance": null,
       "problems": []
     }
