@@ -1,11 +1,11 @@
 """Refund rules and refund requests. The model can only ask for a refund."""
 
-import sqlite3
 import uuid
 from datetime import date, datetime, timezone
 
 from razorpay.errors import BadRequestError
 
+from connections import INTEGRITY_ERRORS
 from errors import StoreError
 from payments import TIMEOUT
 
@@ -51,7 +51,7 @@ class Refunds:
                     "VALUES (?, ?, ?, ?, 'waiting', ?)",
                     (refund_id, order["number"], order["total"], reason[:300], now()),
                 )
-        except sqlite3.IntegrityError:
+        except INTEGRITY_ERRORS:
             raise StoreError("A refund was already requested for this order.") from None
         return self.get(refund_id)
 
@@ -130,7 +130,9 @@ class Refunds:
         """Return the newest refund request for an order, or None."""
         with self.store.connect() as db:
             row = db.execute(
-                "SELECT * FROM refunds WHERE order_number = ? ORDER BY rowid DESC",
+                # An order has at most one request that was not rejected: the newest.
+                "SELECT * FROM refunds WHERE order_number = ? "
+                "ORDER BY CASE WHEN status = 'rejected' THEN 1 ELSE 0 END, created_at DESC",
                 (number,),
             ).fetchone()
         return dict(row) if row else None

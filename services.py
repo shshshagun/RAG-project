@@ -29,7 +29,7 @@ def gemini_client():
 
 @st.cache_resource(show_spinner=False)
 def store():
-    return Store(os.getenv("STORE_DB") or "store.db")
+    return Store(os.getenv("DATABASE_URL") or os.getenv("STORE_DB") or "store.db")
 
 
 @st.cache_resource(show_spinner=False)

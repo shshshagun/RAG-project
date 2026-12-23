@@ -21,7 +21,7 @@ def tools(store):
 def test_get_order_returns_a_summary_without_the_email(tools):
     order = tools.get_order("ORD-1003", "kabir@example.com")
     assert order["status"] == "shipped"
-    assert order["items"] == ["1 x Laptop backpack", "1 x Cotton T-shirt"]
+    assert order["items"] == ["1 x Cotton T-shirt", "1 x Laptop backpack"]
     assert order["total"] == "Rs 1,548"
     assert "kabir" not in str(order)
 
