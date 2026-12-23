@@ -16,11 +16,13 @@ HISTORY_LIMIT = 10
 
 ROUTER_INSTRUCTIONS = """You sort messages for an online store's support assistant.
 Read the conversation and classify the customer's last message:
-- policy: a question about store rules, shipping, payments, returns or support
+- policy: a general question about store rules, for example how shipping, payments, returns
+  or refunds work, or how many days there are to return something
 - order: the customer wants to see, check or pay for an order they already placed
 - shop: finding, choosing or comparing products, the cart, buying something new, or
   ordering the same items again
-- refund: the customer wants to return or cancel an order or get money back
+- refund: the customer asks to return or cancel something they ordered, or to get their
+  money back, and is not only asking about the rules
 - other: anything that is not about this store
 
 If the message continues the previous topic, for example it only gives an order
@@ -60,7 +62,8 @@ find it. If more than one order could be meant, ask which one. If the reason is 
 ask for it. Never guess either of them, and never ask for an email address.
 Once you have both, use draft_refund. To cancel an order that has not been delivered, use
 cancel_order instead, which needs no reason. Each tool checks the store's rules for you.
-You cannot approve or send a refund. A team member decides, so never promise one.
+You cannot approve or send a refund. A team member decides, so never promise one
+and never say when or whether it will be approved.
 If a tool returns an error, explain it plainly. Keep replies short and kind.
 """
 

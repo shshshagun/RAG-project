@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from google import genai
+from google.genai import types
 from langchain_text_splitters import (
     MarkdownHeaderTextSplitter,
     RecursiveCharacterTextSplitter,
@@ -44,6 +46,14 @@ def split_documents(folder=DOCS_DIR):
                 )
             )
     return chunks
+
+
+def make_gemini_client(api_key):
+    """Create the Gemini client. It tries again when the free model is overloaded."""
+    retry = types.HttpRetryOptions(attempts=3, http_status_codes=[500, 503])
+    return genai.Client(
+        api_key=api_key, http_options=types.HttpOptions(retry_options=retry)
+    )
 
 
 class GeminiEmbedder:
